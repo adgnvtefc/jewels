@@ -127,6 +127,8 @@ function showLevels() {
   $('setPrev').hidden = $('setNext').hidden = sets.length < 2;
   $('setPrev').disabled = shownSet === 0;
   $('setNext').disabled = shownSet === sets.length - 1;
+  // A set may carry a tag, slanted across the title's lower right in the set's own colour.
+  $('setTag').textContent = set.tag ?? ''; $('setTag').hidden = !set.tag; $('setTag').style.color = set.tagColor ?? '';
   // The room is sized for the set with the most rows; this set's boxes fill it as best they can.
   $('levels').style.setProperty('--rows', Math.max(...sets.map(s => Math.ceil(s.puzzles.length / 5))));
   $('levels').style.setProperty('--set-rows', Math.ceil(set.puzzles.length / 5));

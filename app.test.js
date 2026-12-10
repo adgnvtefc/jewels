@@ -70,7 +70,7 @@ async function mount({ location = { search: '', hostname: 'example.test' }, hist
       const [status, reply] = server(options.method || 'GET', path, body);
       return { ok: status < 400, status, json: async () => reply };
     })() : ({ ok: true, json: async () => url.endsWith('sets.json')
-      ? [{ name: 'levels', label: 'Level', list: 'puzzles.json' }, ...spider ? [{ name: 'Spider-Man levels', label: 'Spider-Man', list: 'spider.json' }] : []]
+      ? [{ name: 'levels', label: 'Level', list: 'puzzles.json' }, ...spider ? [{ name: 'Spider-Man levels', label: 'Spider-Man', list: 'spider.json', tag: 'SPIDER-MAN', tagColor: '#df1f2d' }] : []]
       : url.endsWith('puzzles.json') ? Array.from({ length: levels }, (_, n) => `level-${n + 1}.json`)
       : url.endsWith('spider.json') ? Array.from({ length: spider }, (_, n) => `spider-${n + 1}.json`)
       : url.endsWith('bonus.json') ? Array.from({ length: bonus }, (_, n) => `bonus-${n + 1}.json`)
@@ -250,6 +250,8 @@ test('the arrows by the title page between sets of levels, each numbered and pla
   assert.equal(t.elements.startLevel.textContent, 'Level 1 of 3');
   t.elements.setNext.onclick();
   assert.equal(t.elements.startLevel.textContent, 'Spider-Man 1 of 5');
+  assert.equal(t.elements.setTag.textContent, 'SPIDER-MAN', 'the set\'s tag over the title');
+  assert.equal(t.elements.setTag.hidden, false);
   assert.equal(t.elements.setNext.disabled, true);
   assert.equal(t.elements.setPrev.disabled, false);
   assert.equal(t.elements.levels.markup.match(/level-pip/g).length, 5);
@@ -259,6 +261,7 @@ test('the arrows by the title page between sets of levels, each numbered and pla
   assert.equal(t.elements.startLevel.textContent, 'Spider-Man 1 of 5', 'home keeps the set that was shown');
   t.elements.setPrev.onclick();
   assert.equal(t.elements.startLevel.textContent, 'Level 1 of 3');
+  assert.equal(t.elements.setTag.hidden, true, 'the game\'s own levels have no tag');
 });
 
 test('the move counter shows the moves so far, and the header names the level', async () => {

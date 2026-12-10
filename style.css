@@ -34,6 +34,15 @@ button:focus-visible, canvas:focus-visible { outline: 3px solid #c47b46; outline
 .title-row { display: flex; align-items: center; justify-content: center; gap: 4px; }
 .set-arrow { width: 44px; height: 44px; border: 0; background: none; padding: 0 0 4px; font: 34px/1 Georgia, serif; color: #3c614f; }
 .set-arrow:disabled { opacity: .25; }
+/* A set's tag ("SPIDER-MAN"), slanted over the title's lower right like a splash on a game's title screen. */
+.home h1 { position: relative; }
+.set-tag { position: absolute; right: -.7em; bottom: -.3em; transform: rotate(-16deg); white-space: nowrap; pointer-events: none;
+  font: italic 900 .48em/1 Impact, 'Arial Black', 'Helvetica Neue', sans-serif; letter-spacing: .5px; color: #df1f2d;
+  text-shadow: 1px 1px 0 #10224f, -1px -1px 0 #10224f, 1px -1px 0 #10224f, -1px 1px 0 #10224f, 2px 3px 0 #10224f;
+  animation: set-tag-breathe 2.4s ease-in-out infinite; }
+/* It slowly swells and settles, staying still for anyone who asks for less motion. */
+@keyframes set-tag-breathe { 0%, 100% { transform: rotate(-16deg) scale(.97); } 50% { transform: rotate(-16deg) scale(1.06); } }
+@media (prefers-reduced-motion: reduce) { .set-tag { animation: none; } }
 /* The room for levels is sized for the set with the most rows (--rows), so the screen fits a phone;
    a set with fewer rows (--set-rows) gets bigger boxes in the same room, so paging doesn't move anything. */
 .levels { --rows: 8; --set-rows: 8;

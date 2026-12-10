@@ -1,4 +1,4 @@
 [
  {"name": "levels", "label": "Level", "list": "puzzles.json"},
- {"name": "Spider-Man levels", "label": "Spider-Man", "list": "spider-man.json"}
+ {"name": "Spider-Man levels", "label": "Spider-Man", "list": "spider-man.json", "tag": "SPIDER-MAN", "tagColor": "#df1f2d"}
 ]
