@@ -34,7 +34,11 @@ def shipped() -> dict[str, dict]:
     global _shipped, _loaded_at
     if time.time() - _loaded_at > 60:
         found = {}
-        for listing in ("puzzles.json", "bonus.json"):
+        try:  # every set of levels (sets.json), then the bonus puzzles
+            listings = [s["list"] for s in json.loads((ASSETS / "sets.json").read_text())] + ["bonus.json"]
+        except (OSError, ValueError, KeyError, TypeError):
+            listings = ["puzzles.json", "bonus.json"]
+        for listing in listings:
             try:
                 for file in json.loads((ASSETS / listing).read_text()):
                     art = json.loads((ASSETS / file).read_text())

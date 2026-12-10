@@ -21,13 +21,14 @@ function pictureFile(art) {
   return new Promise(resolve => canvas.toBlob ? canvas.toBlob(blob => resolve(blob && new File([blob], name, { type: 'image/png' })), 'image/png') : resolve(null));
 }
 
-// deps: { $, show, showScreen(id), home(), track, thumbnail, progress, levels: [puzzles], library() → every puzzle, levels first }
+// deps: { $, show, showScreen(id), home(), track, thumbnail, progress, levelName(puzzle) → "Spider-Man 3" or null,
+//         library() → every puzzle, levels first }
 export function createGallery(deps) {
   const { $ } = deps;
   $('galleryScreen').innerHTML = `<header class="chat-top"><button id="galleryBack" class="chat-back" aria-label="Back to the start screen">‹ Back</button><h1>Gallery</h1></header>
     <div class="screen-body" id="galleryBody"></div>`;
   $('galleryBack').onclick = () => deps.home();
-  const name = puzzle => { const n = deps.levels.indexOf(puzzle); return n < 0 ? puzzle.title : `Level ${n + 1} · ${puzzle.title}`; };
+  const name = puzzle => { const level = deps.levelName(puzzle); return level ? `${level} · ${puzzle.title}` : puzzle.title; };
 
   function open() {
     deps.showScreen('galleryScreen');
@@ -46,8 +47,8 @@ export function createGallery(deps) {
   // One picture, large, and the way to keep it. The file is made as the pop-up opens, so the
   // tap on Save can open the share sheet straight away (Safari only allows that right after a tap).
   function picture(puzzle) {
-    const n = deps.levels.indexOf(puzzle), file = pictureFile(puzzle);
-    deps.show(`<p class="eyebrow">${n < 0 ? 'FREE PLAY' : `LEVEL ${n + 1}`}</p><h2>${esc(puzzle.title)}</h2><img src="${deps.thumbnail(puzzle, 12)}" alt="${esc(puzzle.title)}"><button class="primary" id="savePicture">Save to camera roll</button><p class="save-note" id="saveNote" role="status"></p>`);
+    const level = deps.levelName(puzzle), file = pictureFile(puzzle);
+    deps.show(`<p class="eyebrow">${level ? esc(level.toUpperCase()) : 'FREE PLAY'}</p><h2>${esc(puzzle.title)}</h2><img src="${deps.thumbnail(puzzle, 12)}" alt="${esc(puzzle.title)}"><button class="primary" id="savePicture">Save to camera roll</button><p class="save-note" id="saveNote" role="status"></p>`);
     let ready = null;
     file.then(made => { ready = made; });
     $('savePicture').onclick = async () => {

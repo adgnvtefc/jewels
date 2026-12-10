@@ -23,13 +23,25 @@ button:focus-visible, canvas:focus-visible { outline: 3px solid #c47b46; outline
   padding: max(4px, env(safe-area-inset-top)) max(4px, env(safe-area-inset-right)) max(4px, env(safe-area-inset-bottom)) max(4px, env(safe-area-inset-left));
 }
 .home {
-  height: 100vh; height: 100dvh; max-width: 420px; margin: auto; display: flex; flex-direction: column; align-items: center; justify-content: center;
-  gap: clamp(5px, 1.2dvh, 10px); text-align: center;
-  padding: max(24px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  height: 100vh; height: 100dvh; max-width: 420px; margin: auto; display: flex; flex-direction: column; align-items: center; justify-content: safe center;
+  gap: clamp(5px, 1.2dvh, 10px); text-align: center; overflow-y: auto; overscroll-behavior: contain;
+  /* The top clears the Sign in button in the corner. */
+  padding: max(56px, calc(env(safe-area-inset-top) + 44px)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
 }
+.home > * { flex: none; }
 .home h1 { font: clamp(32px, 6dvh, 44px) Georgia, serif; letter-spacing: -1px; margin: 0; }
-.levels { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; width: min(280px, 72vw, 34dvh); list-style: none; padding: 0; margin: clamp(6px, 2dvh, 18px) 0 clamp(10px, 2.8dvh, 24px); }
-.level-pip { display: grid; place-items: center; aspect-ratio: 1; border-radius: 10px; overflow: hidden; font-size: 13px; color: #a3ab9f; background: #ece9de; border: 1px solid #e3e6da; }
+/* The title with an arrow either side to page through the sets of levels. */
+.title-row { display: flex; align-items: center; justify-content: center; gap: 4px; }
+.set-arrow { width: 44px; height: 44px; border: 0; background: none; padding: 0 0 4px; font: 34px/1 Georgia, serif; color: #3c614f; }
+.set-arrow:disabled { opacity: .25; }
+/* The room for levels is sized for the set with the most rows (--rows), so the screen fits a phone;
+   a set with fewer rows (--set-rows) gets bigger boxes in the same room, so paging doesn't move anything. */
+.levels { --rows: 8; --set-rows: 8;
+  --room: min(270px, 72vw, calc((64dvh - 178px - (var(--rows) - 1) * 6px) * 5 / var(--rows) + 24px));
+  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); align-content: center; gap: 6px; list-style: none; padding: 0; margin: clamp(4px, 1.4dvh, 14px) 0 clamp(8px, 2dvh, 20px);
+  height: calc((var(--room) - 24px) / 5 * var(--rows) + (var(--rows) - 1) * 6px);
+  width: min(270px, 72vw, calc((64dvh - 178px - (var(--set-rows) - 1) * 6px) * 5 / var(--set-rows) + 24px)); }
+.level-pip { display: grid; place-items: center; aspect-ratio: 1; border-radius: 8px; overflow: hidden; font-size: 13px; color: #a3ab9f; background: #ece9de; border: 1px solid #e3e6da; }
 .level-pip img { width: 100%; height: 100%; image-rendering: pixelated; }
 .level-pip.current { background: #fff; color: #3f6d59; font-weight: 600; border-color: #3f6d59; box-shadow: 0 0 0 1px #3f6d59; }
 .level-pip.done { border-color: #fff; box-shadow: 0 2px 6px #294b451a; }

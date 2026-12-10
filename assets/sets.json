@@ -1,0 +1,4 @@
+[
+ {"name": "levels", "label": "Level", "list": "puzzles.json"},
+ {"name": "Spider-Man levels", "label": "Spider-Man", "list": "spider-man.json"}
+]

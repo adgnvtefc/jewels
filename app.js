@@ -27,9 +27,22 @@ if (location.protocol === 'http:' && location.hostname === SITE) {
   location.replace(`https://${SITE}${location.pathname}${location.search}${carry}`);
   await new Promise(() => {});
 }
-let builtIns;
-try { builtIns = await builtInPuzzles(); }
-catch { $('instruction').textContent = 'The artwork could not load. Please refresh.'; throw new Error('Artwork unavailable'); }
+// Levels come in sets, listed in assets/sets.json, each with its own numbers and its own next
+// level: the game's own first (it has to load), then sets like Spider-Man (one that doesn't load
+// is left out). The arrows beside the title page through them on the start screen.
+let sets;
+try {
+  const listed = await (await fetch('./assets/sets.json')).json();
+  sets = (await Promise.all(listed.map(async (set, n) => {
+    try { return { ...set, puzzles: await builtInPuzzles(set.list) }; }
+    catch (error) { if (n === 0) throw error; return null; }
+  }))).filter(set => set?.puzzles.length);
+} catch { $('instruction').textContent = 'The artwork could not load. Please refresh.'; throw new Error('Artwork unavailable'); }
+const builtIns = sets.flatMap(set => set.puzzles);  // every level, set by set
+let shownSet = 0;  // the set on the start screen, kept while the page is open
+// A level as { set, n } (its set and its place there), or null for any other puzzle.
+const levelOf = puzzle => { for (const set of sets) { const n = set.puzzles.indexOf(puzzle); if (n >= 0) return { set, n }; } return null; };
+const levelName = ({ set, n }) => `${set.label} ${n + 1}`;
 // Bonus puzzles live in Free play, apart from the numbered levels; the game works without them.
 let bonus = [];
 try { bonus = await builtInPuzzles('bonus.json'); } catch {}
@@ -48,9 +61,9 @@ useProfile(currentAccount()?.name);
 const library = () => [...shipped(), ...customPuzzles()];
 // The puzzle on screen (board.js).
 const board = createBoard({ $, showScreen, saved: () => syncSoon(), finished: finishPuzzle, leave: leaveGame });
-// Opens a puzzle, labelled as a level or a gauntlet's puzzle; `from` is where it returns to.
+// Opens a puzzle, labelled as a level ({ set, n }) or a gauntlet's puzzle; `from` is where it returns to.
 function openPuzzle(puzzle, level = null, from = null) {
-  board.open(puzzle, { level, from, label: level !== null ? `Level ${level + 1}` : from === 'gauntlet' ? gauntlet.label(puzzle) : null });
+  board.open(puzzle, { level, from, label: level ? levelName(level) : from === 'gauntlet' ? gauntlet.label(puzzle) : null });
 }
 // A finished puzzle: the gauntlet's next one, or the picture and the way back.
 function finishPuzzle(art, moves, { level, from }) {
@@ -58,7 +71,7 @@ function finishPuzzle(art, moves, { level, from }) {
   syncSoon(0);
   if (from === 'gauntlet') return gauntlet.finished(art);
   const heading = art.id === 'love-garden-v1' ? 'Made with love.' : esc(art.title);
-  const eyebrow = level === null ? 'EVERY JEWEL, BACK HOME' : `LEVEL ${level + 1} COMPLETE`;
+  const eyebrow = level ? `${levelName(level).toUpperCase()} COMPLETE` : 'EVERY JEWEL, BACK HOME';
   // However the dialog closes, a finished puzzle returns to where it was opened from.
   show(`<p class="eyebrow">${eyebrow}</p><h2>${heading}</h2><p>You restored the picture in ${moves} moves.</p><img src="${thumbnail(art, 8)}" alt="Your completed artwork"><button class="primary" id="keep">${from === 'chat' ? 'Back to chat' : from === 'freeplay' ? 'Back to Free play' : 'Back to start'}</button>`, () => leaveGame(from));
   $('keep').onclick = () => $('modal').close();
@@ -97,16 +110,29 @@ function showScreen(name) {
 }
 function goHome() {
   showScreen('home'); chat.close();
-  const next = nextLevel();
-  $('levels').innerHTML = builtIns.map((puzzle, n) => {
+  showLevels();
+  renderAccount();
+}
+// The shown set's levels, finished ones as thumbnails, and the arrows to the other sets.
+function showLevels() {
+  const set = sets[shownSet], next = nextLevel(set);
+  $('levels').setAttribute('aria-label', set.name[0].toUpperCase() + set.name.slice(1));
+  $('levels').innerHTML = set.puzzles.map((puzzle, n) => {
     const done = progress(puzzle) === 1;
-    const label = `Level ${n + 1}${done ? ', complete' : n === next ? ', next' : ''}`;
+    const label = `${levelName({ set, n })}${done ? ', complete' : n === next ? ', next' : ''}`;
     return `<li class="level-pip${done ? ' done' : n === next ? ' current' : ''}" aria-label="${label}">${done ? `<img alt="" src="${thumbnail(puzzle)}">` : ''}</li>`;
   }).join('');
   $('startGame').disabled = next < 0;
-  $('startLevel').textContent = next < 0 ? 'All levels complete' : `Level ${next + 1} of ${builtIns.length}`;
-  renderAccount();
+  $('startLevel').textContent = next < 0 ? `All ${set.name} complete` : `${levelName({ set, n: next })} of ${set.puzzles.length}`;
+  $('setPrev').hidden = $('setNext').hidden = sets.length < 2;
+  $('setPrev').disabled = shownSet === 0;
+  $('setNext').disabled = shownSet === sets.length - 1;
+  // The room is sized for the set with the most rows; this set's boxes fill it as best they can.
+  $('levels').style.setProperty('--rows', Math.max(...sets.map(s => Math.ceil(s.puzzles.length / 5))));
+  $('levels').style.setProperty('--set-rows', Math.ceil(set.puzzles.length / 5));
 }
+$('setPrev').onclick = () => { shownSet = Math.max(0, shownSet - 1); showLevels(); };
+$('setNext').onclick = () => { shownSet = Math.min(sets.length - 1, shownSet + 1); showLevels(); };
 // The corner button says who is signed in; the Chat button shows unread messages.
 function renderAccount() {
   const account = currentAccount();
@@ -127,9 +153,9 @@ function leaveGame(from) {
   else if (from === 'freeplay' || from === 'gauntlet') freePlay.open(from === 'gauntlet' ? 'gauntlet' : undefined);
   else goHome();
 }
-// Levels are the built-in puzzles, in order; the next one is the first not yet finished.
-const nextLevel = () => builtIns.findIndex(puzzle => progress(puzzle) !== 1);
-$('startGame').onclick = () => { const next = nextLevel(); if (next >= 0) openPuzzle(builtIns[next], next); };
+// A set's levels are played in order; its next one is the first not yet finished.
+const nextLevel = set => set.puzzles.findIndex(puzzle => progress(puzzle) !== 1);
+$('startGame').onclick = () => { const set = sets[shownSet], n = nextLevel(set); if (n >= 0) openPuzzle(set.puzzles[n], { set, n }); };
 
 
 // Free play and the gallery, each on its own screen (freeplay.js, gallery.js).
@@ -144,7 +170,7 @@ const freePlay = createFreePlay({
 });
 $('freePlay').onclick = () => freePlay.open();
 $('createHome').onclick = () => maker.start();
-const gallery = createGallery({ $, show, showScreen, home: () => goHome(), track, thumbnail, progress, levels: builtIns, library });
+const gallery = createGallery({ $, show, showScreen, home: () => goHome(), track, thumbnail, progress, levelName: puzzle => { const level = levelOf(puzzle); return level && levelName(level); }, library });
 $('gallery').onclick = () => gallery.open();
 
 // Signing in and out (account-ui.js).
@@ -172,7 +198,7 @@ function openFromChat(puzzle, maker) {
     addCustom(known); syncSoon(0);
   }
   chat.close();
-  openPuzzle(known, builtIns.includes(known) ? builtIns.indexOf(known) : null, 'chat');
+  openPuzzle(known, levelOf(known), 'chat');
 }
 // Only puzzles you made can be sent. The server needs the puzzle before the message.
 async function sendPuzzle(puzzle, note = text => { $('chatStatus').textContent = text; }) {

@@ -24,7 +24,8 @@ test('a noisy, non-square picture becomes a square, speck-free, solvable puzzle'
  assert.ok(solve(out),'hint moves finish the puzzle');
 });
 test('every built-in and bonus puzzle has a unique id and can be finished with hints',()=>{
- const files=['puzzles.json','bonus.json'].flatMap(list=>JSON.parse(readFileSync(new URL(`./assets/${list}`,import.meta.url)))),ids=new Set();
+ const lists=[...JSON.parse(readFileSync(new URL('./assets/sets.json',import.meta.url))).map(s=>s.list),'bonus.json'];
+ const files=lists.flatMap(list=>JSON.parse(readFileSync(new URL(`./assets/${list}`,import.meta.url)))),ids=new Set();
  for(const file of files){const a=JSON.parse(readFileSync(new URL(`./assets/${file}`,import.meta.url)));
   assert.ok(a.id&&a.title&&!ids.has(a.id),file);ids.add(a.id);assert.equal(a.pixels.length,a.width*a.height);assert.ok(solve(a),file);}
 });

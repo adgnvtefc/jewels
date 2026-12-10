@@ -20,7 +20,7 @@ const picture = new Uint8ClampedArray(64 * 64 * 4).map((_, i) => {
 });
 const art = { id: 'interaction-test', width: 2, height: 2,
   colors: ['#0088ff', '#ffee00'], pixels: [0, 1, 0, 1] };
-async function mount({ location = { search: '', hostname: 'example.test' }, history = {}, wait = true, levels = 1, bonus = 0,
+async function mount({ location = { search: '', hostname: 'example.test' }, history = {}, wait = true, levels = 1, bonus = 0, spider = 0,
   saved: initial = { board: [1, 0, 1, 0], shelf: Array(24).fill(-1), moves: 0 }, stored = {}, server = () => [404, {}], confirm = () => true, navigator, catseye } = {}) {
   // One save per puzzle; level 1 is `art`, and further levels are copies of it under their own ids.
   const saves = { [art.id]: initial }, saved = () => saves[art.id];
@@ -69,10 +69,12 @@ async function mount({ location = { search: '', hostname: 'example.test' }, hist
       calls.push({ method: options.method || 'GET', path, body });
       const [status, reply] = server(options.method || 'GET', path, body);
       return { ok: status < 400, status, json: async () => reply };
-    })() : ({ ok: true, json: async () => url.endsWith('puzzles.json')
-      ? Array.from({ length: levels }, (_, n) => `level-${n + 1}.json`)
+    })() : ({ ok: true, json: async () => url.endsWith('sets.json')
+      ? [{ name: 'levels', label: 'Level', list: 'puzzles.json' }, ...spider ? [{ name: 'Spider-Man levels', label: 'Spider-Man', list: 'spider.json' }] : []]
+      : url.endsWith('puzzles.json') ? Array.from({ length: levels }, (_, n) => `level-${n + 1}.json`)
+      : url.endsWith('spider.json') ? Array.from({ length: spider }, (_, n) => `spider-${n + 1}.json`)
       : url.endsWith('bonus.json') ? Array.from({ length: bonus }, (_, n) => `bonus-${n + 1}.json`)
-      : url.endsWith('level-1.json') ? art : { ...art, id: url.match(/((?:level|bonus)-\d+)\.json$/)[1] } }),
+      : url.endsWith('level-1.json') ? art : { ...art, id: url.match(/((?:level|spider|bonus)-\d+)\.json$/)[1] } }),
     localStorage: {
       getItem: key => key.startsWith(sorting) ? (saves[key.slice(sorting.length)] ? JSON.stringify(saves[key.slice(sorting.length)]) : null) : store[key] ?? null,
       setItem: (key, value) => { if (key.startsWith(sorting)) saves[key.slice(sorting.length)] = JSON.parse(value); else store[key] = value; },
@@ -237,6 +239,26 @@ test('the start screen has no skip button and no bonus bubble', async () => {
   assert.equal(t.elements.skipAhead, undefined);
   assert.equal(t.elements.startLevel.textContent, 'Level 1 of 11');
   assert.equal(t.elements.bonusTip, undefined, 'the bonus bubble is gone; Free play\'s Bonus tab has a dot instead');
+});
+
+test('the arrows by the title page between sets of levels, each numbered and played on its own', async () => {
+  const one = await mount({ levels: 3 });
+  assert.equal(one.elements.setPrev.hidden, true, 'no arrows with only one set');
+  const t = await mount({ levels: 3, spider: 5 });
+  assert.equal(t.elements.setPrev.hidden, false);
+  assert.equal(t.elements.setPrev.disabled, true, 'the first set has nothing before it');
+  assert.equal(t.elements.startLevel.textContent, 'Level 1 of 3');
+  t.elements.setNext.onclick();
+  assert.equal(t.elements.startLevel.textContent, 'Spider-Man 1 of 5');
+  assert.equal(t.elements.setNext.disabled, true);
+  assert.equal(t.elements.setPrev.disabled, false);
+  assert.equal(t.elements.levels.markup.match(/level-pip/g).length, 5);
+  t.elements.startGame.onclick();
+  assert.equal(t.elements.puzzleName.textContent, 'Spider-Man 1 · ' + art.title);
+  t.elements.menu.onclick();
+  assert.equal(t.elements.startLevel.textContent, 'Spider-Man 1 of 5', 'home keeps the set that was shown');
+  t.elements.setPrev.onclick();
+  assert.equal(t.elements.startLevel.textContent, 'Level 1 of 3');
 });
 
 test('the move counter shows the moves so far, and the header names the level', async () => {
