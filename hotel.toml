@@ -1,0 +1,34 @@
+# The tests hotel runs for jewels. `hotel test` runs the fast tier; `hotel test --full` runs everything.
+# The unit tests themselves live in jewels (*.test.js, server/test_server.py); hotel only runs them.
+
+[hotel]
+on_fail = "block"
+max_attempts = 3
+
+[[suite]]
+name = "python-lint"    # shared: hotel's rules for Python (server/vendor/ is skipped)
+tier = "fast"
+
+[[suite]]
+name = "js-lint"        # shared: hotel's rules for JavaScript
+tier = "fast"
+
+[[suite]]
+name = "node-scripts"   # shared: `npm test`, the JavaScript unit tests (node --test)
+tier = "fast"
+
+[[suite]]
+name = "server"
+description = "The server's unit tests pass, against throwaway data."
+tier = "fast"
+[[suite.check]]
+name = "unittest"
+run = "cd server && .venv/bin/python -m unittest -q test_server"
+
+[[suite]]
+name = "phone"   # the app screens fit a phone (suites/phone); hotel serves the site while it runs
+tier = "full"
+env = { JEWELS_URL = "http://127.0.0.1:4180/" }
+[suite.service]
+start = "python3 -m http.server 4180 --bind 127.0.0.1"
+ready_url = "http://127.0.0.1:4180/"

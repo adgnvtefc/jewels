@@ -1,0 +1,2 @@
+description = "Each app screen fits a small and a large iPhone, signed in or not: only the chat and the lists scroll, nothing is cut off, and pinch-to-zoom stays on for the page."
+run = "{python} -m pytest -q -p no:cacheprovider --browser-channel chrome {test_dir}"

@@ -22,6 +22,7 @@ const track = (name, data) => {
 // The site lives on https. Browsers keep http and https saves apart, so a visit to the
 // http address hands its saves to the https one in the link (never sent to a server) and leaves.
 const SITE = 'momoswebsiteofthehour.com';
+const MOST_UNREAD_SHOWN = 99;  // the unread badge shows 99+ above this
 if (location.protocol === 'http:' && location.hostname === SITE) {
   const saved = snapshot(), carry = Object.keys(saved.saves).length || saved.custom.length ? `#carry=${await packSaves(saved)}` : '';
   location.replace(`https://${SITE}${location.pathname}${location.search}${carry}`);
@@ -84,7 +85,8 @@ let syncing = null, syncTimer = null;
 function syncSoon(ms = 4000) { clearTimeout(syncTimer); syncTimer = setTimeout(syncNow, ms); }
 function syncNow() {
   if (!online()) return Promise.resolve(false);
-  return syncing ??= (async () => {
+  // One sync at a time: a call while one is running gets that one's result.
+  if (!syncing) syncing = (async () => {
     try {
       const replaced = await syncAccount();
       // Another device got further on the puzzle on screen: pick up from there.
@@ -98,6 +100,7 @@ function syncNow() {
       return true;
     } catch { return false; } finally { syncing = null; }
   })();
+  return syncing;
 }
 document.addEventListener?.('visibilitychange', () => { if (document.visibilityState === 'hidden') syncNow(); else syncSoon(0); });
 
@@ -124,7 +127,7 @@ function showLevels() {
   }).join('');
   $('startGame').disabled = next < 0;
   $('startLevel').textContent = next < 0 ? `All ${set.name} complete` : `${levelName({ set, n: next })} of ${set.puzzles.length}`;
-  $('setPrev').hidden = $('setNext').hidden = sets.length < 2;
+  $('setPrev').hidden = $('setNext').hidden = sets.length <= 1;
   $('setPrev').disabled = shownSet === 0;
   $('setNext').disabled = shownSet === sets.length - 1;
   // A set may carry a tag, slanted across the title's lower right in the set's own colour.
@@ -146,7 +149,7 @@ function renderAccount() {
 }
 function showUnread(count) {
   $('unreadBadge').hidden = !count;
-  $('unreadBadge').textContent = count > 99 ? '99+' : String(count);
+  $('unreadBadge').textContent = count > MOST_UNREAD_SHOWN ? `${MOST_UNREAD_SHOWN}+` : String(count);
   document.title = count ? `(${count}) Pixel Game` : 'Pixel Game';
 }
 // A puzzle returns to where it was opened: the chat, or Free play (a gauntlet's to its tab).
@@ -227,9 +230,10 @@ const chat = createChat({
 });
 // The server stopped accepting this browser's sign-in: keep everything, and ask again.
 whenSignedOut(() => { chat.stop(); if (!$('chat').hidden) goHome(); else renderAccount(); });
-// Pinching zooms the board (pointer events above), never the page: Safari ignores
-// maximum-scale, so its own pinch gestures are turned down here.
-for (const type of ['gesturestart', 'gesturechange']) document.addEventListener?.(type, e => e.preventDefault(), { passive: false });
+// A pinch on the board zooms the board (board.js), not the page: Safari's own pinch gesture is
+// turned down there. Anywhere else, pinching zooms the page as usual.
+for (const type of ['gesturestart', 'gesturechange'])
+  document.addEventListener?.(type, e => { if (e.target?.closest?.('#viewport')) e.preventDefault(); }, { passive: false });
 
 // Making a puzzle: the same pop-up from the start screen, Free play and the chat (create.js).
 // Keep a newly made puzzle in Free play and send it to the server.

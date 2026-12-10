@@ -19,6 +19,6 @@ Z-Image repaintings of it. How it was trained and how it compares with `convert.
 To restore the weights on a new checkout:
 
 ```bash
-cp ~/projects/better-pixels/models/painterv3/painter-v3.safetensors server/painter/
-shasum -a 256 server/painter/painter-v3.safetensors
+cp ~/projects/better-pixels/models/painterv3/painter-v3.safetensors server/vendor/painter/
+shasum -a 256 server/vendor/painter/painter-v3.safetensors
 ```

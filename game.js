@@ -29,7 +29,7 @@ export function createPuzzle(art, seed = 24713) {
     const byColor = art.colors.map(() => []);
     for (const i of unused) byColor[art.pixels[i]].push(i);
     const colors = byColor.map((a, c) => ({ c, n: a.length })).filter(a => a.n).sort((a, b) => b.n - a.n);
-    if (colors.length < 2) break;
+    if (colors.length <= 1) break;
     const aColor = colors[0].c, bColor = colors[1 + Math.floor(random() * (colors.length - 1))].c;
     const patch = c => { const cells = byColor[c], start = cells[Math.floor(random() * cells.length)]; return region(art, start, i => unused.has(i) && art.pixels[i] === c); };
     const a = patch(aColor), b = patch(bColor), length = Math.min(12, a.length, b.length);
@@ -52,21 +52,26 @@ export function select(art, state, kind, index) {
   return { kind, index, color, cells };
 }
 
+// Where a group can go: every free shelf slot, or the connected empty spaces of its color on
+// the board, starting at `index`. Returns { targets } or { error }.
+function spacesFor(art, state, source, destination, index) {
+  if (destination === 'shelf') {
+    const targets = state.shelf.flatMap((c, i) => c < 0 ? [i] : []);
+    return targets.length ? { targets } : { error: 'Place a stored group or add shelf space.' };
+  }
+  if (!Number.isInteger(index) || index < 0 || index >= art.pixels.length || state.board[index] !== -1) return { error: 'Choose an empty space.' };
+  if (art.pixels[index] !== source.color) return { error: 'Match the jewel color to the empty space.' };
+  return { targets: region(art, index, i => state.board[i] === -1 && art.pixels[i] === source.color) };
+}
+
 export function transfer(art, state, selection, destination, index = 0) {
   if (!selection || !['board', 'shelf'].includes(destination)) return { error: 'Select a jewel group first.' };
   // Recompute selection so stale UI selections cannot duplicate jewels.
   const source = select(art, state, selection.kind, selection.index);
   if (!source || source.color !== selection.color) return { error: 'Select that group again.' };
   if (source.kind === destination && destination === 'shelf') return { error: 'Choose matching empty spaces on the board.' };
-  let targets;
-  if (destination === 'shelf') {
-    targets = state.shelf.flatMap((c, i) => c < 0 ? [i] : []);
-    if (!targets.length) return { error: 'Place a stored group or add shelf space.' };
-  } else {
-    if (!Number.isInteger(index) || index < 0 || index >= art.pixels.length || state.board[index] !== -1) return { error: 'Choose an empty space.' };
-    if (art.pixels[index] !== source.color) return { error: 'Match the jewel color to the empty space.' };
-    targets = region(art, index, i => state.board[i] === -1 && art.pixels[i] === source.color);
-  }
+  const { targets, error } = spacesFor(art, state, source, destination, index);
+  if (error) return { error };
   const count = Math.min(source.cells.length, targets.length);
   const next = { board: [...state.board], shelf: [...state.shelf], moves: state.moves + 1 };
   const transfers = source.cells.slice(0, count).map((from, n) => {
@@ -86,6 +91,7 @@ export function correctCount(art, state) {
   return art.pixels.reduce((n, c, i) => n + (c >= 0 && state.board[i] === c ? 1 : 0), 0);
 }
 
+// eslint-disable-next-line complexity -- one chain of checks that turns away a save that doesn't fit this puzzle; split up, it reads worse
 export function restore(art, saved) {
   if (!saved || !Array.isArray(saved.board) || !Array.isArray(saved.shelf) || saved.board.length !== art.pixels.length || saved.shelf.length < SHELF_SIZE || saved.shelf.length > MAX_SHELF_SIZE || saved.shelf.length % SHELF_ROW !== 0) return null;
   const inventory = art.colors.map(() => 0), expected = art.colors.map(() => 0);

@@ -13,6 +13,8 @@ export function createBoard(deps) {
   let cursor = 0, keyboard = false;
   const pointers = new Map();
   let gesture = null, startPoint = null, moved = false;
+  const PINCH_FINGERS = 2;  // two fingers pinch; one taps or pans
+  const TAP_SLOP = 6;       // px a finger may drift and still count as a tap
   const canvas = $('board'), ctx = canvas.getContext('2d');
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const shelfButtons = [];
@@ -70,22 +72,32 @@ export function createBoard(deps) {
   function facet(points, fill, c = ctx) {
     c.beginPath();points.forEach(([x,y],i)=>i?c.lineTo(x,y):c.moveTo(x,y));c.closePath();c.fillStyle=fill;c.fill();
   }
-  function jewel(x,y,cell,color,picked=false,seated=false,c=ctx) {
-    const w=cell*(seated?.72:.66), x0=x+(cell-w)/2;
-    const y0=y+(cell-w)/2-(picked?cell*.13:seated?0:cell*.035);
-    const depth=cell*(picked?.13:seated?.015:.07), bevel=w*(seated?.13:.20);
-    if(!seated){
-      c.save();c.shadowColor='#142a294a';c.shadowBlur=cell*(picked?.13:.05);c.shadowOffsetY=cell*(picked?.13:.055);
+  // How a jewel looks: lying loose on the board, picked up (raised, with a longer shadow), or
+  // seated in its right spot (wider, flat, with fainter facets). Sizes are fractions of a cell.
+  const LOOKS = {
+    loose:  { width:.66, lift:.035, depth:.07,  bevel:.20, shadow:{ blur:.05, drop:.055 },
+              facets:['#ffffff70','#ffffff22','#00000033','#00000018'], rim:'#142a2938' },
+    picked: { width:.66, lift:.13,  depth:.13,  bevel:.20, shadow:{ blur:.13, drop:.13 },
+              facets:['#ffffff70','#ffffff22','#00000033','#00000018'], rim:'#ffffffc0' },
+    seated: { width:.72, lift:0,    depth:.015, bevel:.13, shadow:null,
+              facets:['#ffffff24','#ffffff0c','#00000016','#0000000c'], rim:'#ffffff28' },
+  };
+  function jewel(x,y,cell,color,{ look='loose', c=ctx }={}) {
+    const L=LOOKS[look], w=cell*L.width, bevel=w*L.bevel, depth=cell*L.depth;
+    const x0=x+(cell-w)/2, y0=y+(cell-w)/2-cell*L.lift;
+    if(L.shadow){
+      c.save();c.shadowColor='#142a294a';c.shadowBlur=cell*L.shadow.blur;c.shadowOffsetY=cell*L.shadow.drop;
       octagon(x0,y0+depth,w,c);c.fillStyle=color;c.fill();c.restore();
       octagon(x0,y0+depth,w,c);c.fillStyle='#00000045';c.fill();
     }
     octagon(x0,y0,w,c);c.fillStyle=color;c.fill();c.save();c.clip();
-    facet([[x0,y0],[x0+w,y0],[x0+w-bevel,y0+bevel],[x0+bevel,y0+bevel]],seated?'#ffffff24':'#ffffff70',c);
-    facet([[x0,y0],[x0+bevel,y0+bevel],[x0+bevel,y0+w-bevel],[x0,y0+w]],seated?'#ffffff0c':'#ffffff22',c);
-    facet([[x0,y0+w],[x0+bevel,y0+w-bevel],[x0+w-bevel,y0+w-bevel],[x0+w,y0+w]],seated?'#00000016':'#00000033',c);
-    facet([[x0+w,y0],[x0+w,y0+w],[x0+w-bevel,y0+w-bevel],[x0+w-bevel,y0+bevel]],seated?'#0000000c':'#00000018',c);
+    const [top,left,bottom,right]=L.facets;
+    facet([[x0,y0],[x0+w,y0],[x0+w-bevel,y0+bevel],[x0+bevel,y0+bevel]],top,c);
+    facet([[x0,y0],[x0+bevel,y0+bevel],[x0+bevel,y0+w-bevel],[x0,y0+w]],left,c);
+    facet([[x0,y0+w],[x0+bevel,y0+w-bevel],[x0+w-bevel,y0+w-bevel],[x0+w,y0+w]],bottom,c);
+    facet([[x0+w,y0],[x0+w,y0+w],[x0+w-bevel,y0+w-bevel],[x0+w-bevel,y0+bevel]],right,c);
     c.restore();
-    octagon(x0,y0,w,c);c.strokeStyle=seated?'#ffffff28':picked?'#ffffffc0':'#142a2938';c.lineWidth=Math.max(.5,cell*.025);c.stroke();
+    octagon(x0,y0,w,c);c.strokeStyle=L.rim;c.lineWidth=Math.max(.5,cell*.025);c.stroke();
   }
   function socket(x,y,cell,color,highlight=false) {
     const w=cell*.72,x0=x+(cell-w)/2,y0=y+(cell-w)/2;
@@ -99,6 +111,7 @@ export function createBoard(deps) {
   // Glitter: three tiny white stars pop around a jewel, one after another, when it lands
   // in its right spot on the picture. Not for the shelf, and not with reduced motion.
   const SPARKLE_MS = 450;
+  const STARS_PER_JEWEL = 3, STAR_POINTS = 8;  // each sparkle: three four-pointed stars (8 corners)
   // A ripple when a color is finished: starting at the last jewel placed, each jewel of
   // that color swells and brightens for a moment, spreading outward across the color.
   const RIPPLE_SPREAD_MS = 600, RIPPLE_PULSE_MS = 320;
@@ -125,7 +138,7 @@ export function createBoard(deps) {
     const make = paint => { const c = document.createElement('canvas'); c.width = c.height = px; const g = c.getContext('2d'); g.scale(px / cell, px / cell); paint(g); return c; };
     const w = cell * .72;
     return {
-      jewel: make(g => jewel(0, 0, cell, color, false, true, g)),
+      jewel: make(g => jewel(0, 0, cell, color, { look: 'seated', c: g })),
       flash: make(g => { octagon((cell - w) / 2, (cell - w) / 2, w, g); g.fillStyle = '#fff'; g.fill(); }),
     };
   }
@@ -141,28 +154,38 @@ export function createBoard(deps) {
   }
   function sparkleStar(cx, cy, r) {
     sctx.beginPath();
-    for (let k = 0; k < 8; k++) { const rr = k % 2 ? r * .28 : r, an = k * Math.PI / 4; sctx.lineTo(cx + Math.sin(an) * rr, cy - Math.cos(an) * rr); }
+    for (let k = 0; k < STAR_POINTS; k++) { const rr = k % 2 ? r * .28 : r, an = k * Math.PI / 4; sctx.lineTo(cx + Math.sin(an) * rr, cy - Math.cos(an) * rr); }
     sctx.closePath(); sctx.fill();
   }
+  // A cell at (x, y) on the board lies wholly outside the canvas (when zoomed in).
+  const offScreen = (x, y, cell) => x + ox > size || y + oy > size || x + ox + cell < 0 || y + oy + cell < 0;
   function drawOverlay() {
     const dpr = window.devicePixelRatio || 1, cell = size / (art?.width || 1) * zoom;
     sctx.setTransform(dpr, 0, 0, dpr, 0, 0); sctx.clearRect(0, 0, size, size);
     if ((!sparkles.length && !ripples.length) || !art) return;
     sctx.translate(ox, oy);
     const now = Date.now();
+    drawRipples(cell, now);
+    drawSparkles(cell, now);
+  }
+  // Each jewel of a finished color swells and brightens for a moment, in turn.
+  function drawRipples(cell, now) {
     for (const r of ripples) for (const { i, delay } of r.cells) {
       const k = (now - r.t0 - delay) / RIPPLE_PULSE_MS;
       if (k <= 0 || k >= 1) continue;
       const x = i % art.width * cell, y = Math.floor(i / art.width) * cell;
-      if (x + ox > size || y + oy > size || x + ox + cell < 0 || y + oy + cell < 0) continue;  // off screen when zoomed
+      if (offScreen(x, y, cell)) continue;
       const a = Math.sin(Math.PI * k), s = cell * (1 + .3 * a), sx = x + (cell - s) / 2, sy = y + (cell - s) / 2;
       sctx.drawImage(r.sprite.jewel, sx, sy, s, s);
       sctx.globalAlpha = .4 * a; sctx.drawImage(r.sprite.flash, sx, sy, s, s); sctx.globalAlpha = 1;
     }
+  }
+  // Tiny white stars glittering around a jewel that just landed in its right spot.
+  function drawSparkles(cell, now) {
     sctx.fillStyle = '#fff';
     for (const s of sparkles) {
       const p = (now - s.t0) / SPARKLE_MS, cx = (s.i % art.width + .5) * cell, cy = (Math.floor(s.i / art.width) + .5) * cell;
-      for (let k = 0; k < 3; k++) {
+      for (let k = 0; k < STARS_PER_JEWEL; k++) {
         const q = (p - k * .2) / .6, an = s.seed + k * 2.1;
         if (q > 0 && q < 1) sparkleStar(cx + Math.cos(an) * cell * .55, cy + Math.sin(an) * cell * .55, cell * .3 * Math.sin(Math.PI * q));
       }
@@ -182,11 +205,11 @@ export function createBoard(deps) {
     art.pixels.forEach((color,i)=>{
       if(color<0)return;
       const x=i%art.width*cell,y=Math.floor(i/art.width)*cell;
-      if(x+ox>size||y+oy>size||x+ox+cell<0||y+oy+cell<0)return;
+      if(offScreen(x,y,cell))return;
       const target=art.colors[color],foreground=arrivals.has(`board:${i}`)?-1:state.board[i];
       // Leave a continuous, fully saturated target-color surround on every tile.
       ctx.fillStyle=target;ctx.fillRect(x+.3,y+.3,cell-.6,cell-.6);
-      if(foreground===color)jewel(x,y,cell,target,false,true);
+      if(foreground===color)jewel(x,y,cell,target,{ look:'seated' });
       else {
         socket(x,y,cell,target,foreground<0&&selection?.color===color);
         if(foreground>=0)loose.push({x,y,i,color:art.colors[foreground]});
@@ -194,7 +217,7 @@ export function createBoard(deps) {
     });
     // Raised jewels draw above sockets, including neighbors when lifted.
     loose.filter(g=>!picked.has(g.i)).forEach(g=>jewel(g.x,g.y,cell,g.color));
-    loose.filter(g=>picked.has(g.i)).forEach(g=>jewel(g.x,g.y,cell,g.color,true));
+    loose.filter(g=>picked.has(g.i)).forEach(g=>jewel(g.x,g.y,cell,g.color,{ look:'picked' }));
     const focus=keyboard?cursor:-1;
     if(focus>=0)outlineCell(focus%art.width*cell,Math.floor(focus/art.width)*cell,cell);
     ctx.restore();
@@ -367,7 +390,7 @@ export function createBoard(deps) {
       const flown = new Set(motion.map(t => t.to.index));
       for (const t of flights) if (!flown.has(t.to.index)) sparkle(t.to.index);
     }
-    await new Promise(resolve => setTimeout(resolve, reducedMotion ? 0 : 500));  // let the last ripple play
+    await new Promise(resolve => { setTimeout(resolve, reducedMotion ? 0 : 500); });  // let the last ripple play
     // The button stays until the finish pop-up covers the screen.
     finishing = false;
     if (correctCount(art, state) === total) deps.finished(art, state.moves, { level, from: returnTo });
@@ -414,7 +437,7 @@ export function createBoard(deps) {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     keyboard = false; canvas.setPointerCapture(e.pointerId); pointers.set(e.pointerId, point(e));
     if (pointers.size === 1) { startPoint = { ...point(e), ox, oy }; moved = false; }
-    if (pointers.size === 2) {
+    if (pointers.size === PINCH_FINGERS) {
       moved = true; const [a, b] = [...pointers.values()];
       gesture = { distance: Math.hypot(a.x-b.x, a.y-b.y), zoom, ox, oy, mid: { x: (a.x+b.x)/2, y: (a.y+b.y)/2 } };
     }
@@ -422,12 +445,12 @@ export function createBoard(deps) {
   canvas.onpointermove = e => {
     if (!pointers.has(e.pointerId)) return;
     const p = point(e); pointers.set(e.pointerId, p);
-    if (pointers.size >= 2 && gesture) {
+    if (pointers.size >= PINCH_FINGERS && gesture) {
       const [a,b] = [...pointers.values()], mid = { x:(a.x+b.x)/2, y:(a.y+b.y)/2 };
       zoom = Math.max(1, Math.min(5, gesture.zoom * Math.hypot(a.x-b.x,a.y-b.y) / Math.max(1,gesture.distance)));
       ox = mid.x - (gesture.mid.x-gesture.ox)*zoom/gesture.zoom; oy = mid.y-(gesture.mid.y-gesture.oy)*zoom/gesture.zoom;
       constrain(); draw();
-    } else if (!gesture && startPoint && Math.hypot(p.x-startPoint.x,p.y-startPoint.y)>6) {
+    } else if (!gesture && startPoint && Math.hypot(p.x-startPoint.x,p.y-startPoint.y)>TAP_SLOP) {
       moved = true; ox = startPoint.ox + p.x-startPoint.x; oy = startPoint.oy+p.y-startPoint.y; constrain(); draw();
     }
   };

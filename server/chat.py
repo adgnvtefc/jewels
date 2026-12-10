@@ -121,7 +121,8 @@ def _arts(db: Database, ids) -> dict[str, dict]:
     ids = sorted({i for i in ids if i})
     if not ids:
         return {}
-    rows = db.read(f"SELECT id, art FROM puzzles WHERE id IN ({','.join('?' * len(ids))})", ids)
+    # Only a row of ? placeholders goes into the SQL; the ids themselves are passed as values.
+    rows = db.read(f"SELECT id, art FROM puzzles WHERE id IN ({','.join('?' * len(ids))})", ids)  # noqa: S608
     return {row["id"]: json.loads(row["art"]) for row in rows}
 
 
@@ -133,12 +134,12 @@ def unread(db: Database, account_id: int) -> int:
 
 def messages(db: Database, account_id: int, after: int | None = None, before: int | None = None) -> dict:
     """Newer messages (after an id, up to 200) or one page of older ones (before an id), oldest first."""
-    mine = "(from_id = ? OR to_id = ?)"
     if before is not None:
-        rows = db.read(f"SELECT * FROM messages WHERE {mine} AND id < ? ORDER BY id DESC LIMIT ?", (account_id, account_id, before, PAGE))[::-1]
+        rows = db.read("SELECT * FROM messages WHERE (from_id = ? OR to_id = ?) AND id < ? ORDER BY id DESC LIMIT ?",
+                       (account_id, account_id, before, PAGE))[::-1]
         start = len(rows) < PAGE
     else:
-        rows = db.read(f"SELECT * FROM messages WHERE {mine} AND id > ? ORDER BY id DESC LIMIT ?",
+        rows = db.read("SELECT * FROM messages WHERE (from_id = ? OR to_id = ?) AND id > ? ORDER BY id DESC LIMIT ?",
                        (account_id, account_id, after or 0, MAX_NEW))[::-1]
         start = not after and len(rows) < MAX_NEW
     names = _names(db)
@@ -181,11 +182,12 @@ def set_notify_settings(db: Database, account_id: int, data) -> tuple[int, dict]
         conn.execute("INSERT OR IGNORE INTO notify_settings (account_id) VALUES (?)", (account_id,))
         row = conn.execute("SELECT * FROM notify_settings WHERE account_id = ?", (account_id,)).fetchone()
         newest = conn.execute("SELECT coalesce(max(id), 0) FROM messages").fetchone()[0]
+        # A column name can't be a ? value; each name was checked against SETTINGS above.
         for name, on in data.items():
             if not on:
-                conn.execute(f"UPDATE notify_settings SET {name} = NULL WHERE account_id = ?", (account_id,))
+                conn.execute(f"UPDATE notify_settings SET {name} = NULL WHERE account_id = ?", (account_id,))  # noqa: S608
             elif row[name] is None:  # switched on now: only messages from here on count
-                conn.execute(f"UPDATE notify_settings SET {name} = ? WHERE account_id = ?", (newest, account_id))
+                conn.execute(f"UPDATE notify_settings SET {name} = ? WHERE account_id = ?", (newest, account_id))  # noqa: S608
     return 200, notify_settings(db, account_id)
 
 

@@ -7,7 +7,7 @@ const art=JSON.parse(readFileSync(new URL('./assets/art.json',import.meta.url)))
 const rgb=h=>[1,3,5].map(k=>parseInt(h.slice(k,k+2),16));
 // Draw art at scale × scale per pixel, as a generated image would arrive.
 const raster=(a,scale,noise=0)=>{const w=a.width*scale,out=new Uint8Array(w*w*4);let r=7;const rand=()=>(r=(Math.imul(r,1664525)+1013904223)>>>0)/4294967296;
- for(let i=0;i<w*w;i++){const c=rgb(a.colors[a.pixels[Math.floor(i/w/scale)*a.width+Math.floor(i%w/scale)]]);c.forEach((v,k)=>out[i*4+k]=Math.max(0,Math.min(255,v+(rand()-.5)*noise)));out[i*4+3]=255;}return out;};
+ for(let i=0;i<w*w;i++){const c=rgb(a.colors[a.pixels[Math.floor(i/w/scale)*a.width+Math.floor(i%w/scale)]]);c.forEach((v,k)=>{out[i*4+k]=Math.max(0,Math.min(255,v+(rand()-.5)*noise));});out[i*4+3]=255;}return out;};
 const solve=a=>{let s=createPuzzle(a);for(let n=0;n<3000&&correctCount(a,s)<a.pixels.length;n++){const h=findHint(a,s);if(!h)return false;s=transfer(a,s,h.selection,h.destination,h.index).state;}return correctCount(a,s)===a.pixels.length;};
 
 test('a clean rendering of the original art converts back exactly',()=>{

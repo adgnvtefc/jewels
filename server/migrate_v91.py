@@ -57,8 +57,11 @@ def migrate(db: Database, name: str, source: Path) -> dict:
     return report
 
 
+MOST_ARGUMENTS = 2
+
+
 def main(argv: list[str]) -> None:
-    if not 1 <= len(argv) <= 2:
+    if not 1 <= len(argv) <= MOST_ARGUMENTS:
         raise SystemExit(__doc__)
     load_dotenv(ROOT / ".env")
     source = Path(argv[1]) if len(argv) > 1 else ROOT / "data" / "saves.json"

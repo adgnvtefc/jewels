@@ -2,7 +2,7 @@
 import { convertImage } from './convert.js';
 import { request, ServerError } from './account.js';
 
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+const pause = ms => new Promise(resolve => { setTimeout(resolve, ms); });
 
 // Asks the Mac for puzzles and resolves with the finished job; onStatus hears each step.
 //   requestPuzzles('create', idea, onStatus, photo?) → job.candidates: [{ variant, art }], four to choose from;

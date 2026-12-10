@@ -26,6 +26,7 @@ from db import DB_FILE, ROOT, Database, now_ms
 DAY = 24 * 3600 * 1000
 SESSION_DAYS = 90
 MAX_SESSIONS = 10
+MIN_PASSWORD = 8
 NAME = re.compile(r"[a-z0-9]{1,20}")
 SCRYPT = {"n": 2**15, "r": 8, "p": 1}
 
@@ -147,7 +148,7 @@ def befriend(db: Database, a, b) -> None:
 
 def _ask_password() -> str:
     first = getpass.getpass("Password: ")
-    if len(first) < 8:
+    if len(first) < MIN_PASSWORD:
         raise SystemExit("Use at least 8 characters.")
     if getpass.getpass("Again: ") != first:
         raise SystemExit("Those didn't match.")

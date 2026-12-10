@@ -23,6 +23,9 @@ PUZZLE_ID = re.compile(r"custom-[a-z0-9]{1,25}")
 HEX = re.compile(r"#[0-9a-fA-F]{6}")
 MAX_TITLE = 200
 MAX_SAVES_PER_PUT = 300
+ART_SIDE = 32              # every puzzle is 32×32
+MIN_COLORS, MAX_COLORS = 2, 16
+RELOAD_SECONDS = 60        # how often the shipped levels are reread
 CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 
 _shipped: dict[str, dict] = {}
@@ -32,7 +35,7 @@ _loaded_at = 0.0
 def shipped() -> dict[str, dict]:
     """Levels and bonus puzzles by id, reread at most once a minute."""
     global _shipped, _loaded_at
-    if time.time() - _loaded_at > 60:
+    if time.time() - _loaded_at > RELOAD_SECONDS:
         found = {}
         try:  # every set of levels (sets.json), then the bonus puzzles
             listings = [s["list"] for s in json.loads((ASSETS / "sets.json").read_text())] + ["bonus.json"]
@@ -76,9 +79,9 @@ def jewels_home(art: dict, state) -> int | None:
             return None
         if c >= 0:
             count[c] += 1
-    if count != expected or any(c < 0 and b != -1 for c, b in zip(pixels, board)):
+    if count != expected or any(c < 0 and b != -1 for c, b in zip(pixels, board, strict=True)):
         return None
-    return sum(1 for c, b in zip(pixels, board) if c >= 0 and b == c)
+    return sum(1 for c, b in zip(pixels, board, strict=True) if c >= 0 and b == c)
 
 
 def clean_title(title) -> str:
@@ -92,11 +95,11 @@ def valid_art(art) -> dict | None:
     pid, title, colors, pixels = art.get("id"), art.get("title"), art.get("colors"), art.get("pixels")
     if not isinstance(pid, str) or not PUZZLE_ID.fullmatch(pid) or not isinstance(title, str) or not clean_title(title):
         return None
-    if art.get("width") != 32 or art.get("height") != 32:
+    if art.get("width") != ART_SIDE or art.get("height") != ART_SIDE:
         return None
-    if not isinstance(colors, list) or not 2 <= len(colors) <= 16 or not all(isinstance(c, str) and HEX.fullmatch(c) for c in colors):
+    if not isinstance(colors, list) or not MIN_COLORS <= len(colors) <= MAX_COLORS or not all(isinstance(c, str) and HEX.fullmatch(c) for c in colors):
         return None
-    if not isinstance(pixels, list) or len(pixels) != 1024 or not all(type(c) is int and -1 <= c < len(colors) for c in pixels):
+    if not isinstance(pixels, list) or len(pixels) != ART_SIDE * ART_SIDE or not all(type(c) is int and -1 <= c < len(colors) for c in pixels):
         return None
     if set(range(len(colors))) - set(pixels):
         return None

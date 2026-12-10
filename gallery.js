@@ -18,7 +18,10 @@ function pictureFile(art) {
     ctx.fillRect(i % art.width * scale, Math.floor(i / art.width) * scale, scale, scale);
   });
   const name = `${String(art.title).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'picture'}.png`;
-  return new Promise(resolve => canvas.toBlob ? canvas.toBlob(blob => resolve(blob && new File([blob], name, { type: 'image/png' })), 'image/png') : resolve(null));
+  return new Promise(resolve => {
+    if (canvas.toBlob) canvas.toBlob(blob => resolve(blob && new File([blob], name, { type: 'image/png' })), 'image/png');
+    else resolve(null);
+  });
 }
 
 // deps: { $, show, showScreen(id), home(), track, thumbnail, progress, levelName(puzzle) → "Spider-Man 3" or null,

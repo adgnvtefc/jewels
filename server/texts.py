@@ -94,7 +94,7 @@ def main(argv: list[str]) -> int:
     from dotenv import load_dotenv
 
     load_dotenv(ROOT / ".env")
-    if len(argv) < 2:
+    if len(argv) <= 1:
         print(__doc__.split("\n\n", 2)[2].rstrip(), file=sys.stderr)
         return 2
     text, to = argv[0], argv[1:]

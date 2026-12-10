@@ -31,11 +31,10 @@ async function mount({ location = { search: '', hostname: 'example.test' }, hist
       return target[name] ?? (() => {});
     },
   });
-  let elements;
   const element = () => ({
     children: [], style: { setProperty() {} }, classList: { toggle() {}, add() {}, remove() {} },
     setAttribute() {}, setPointerCapture() {}, addEventListener() {}, focus() {}, select() {},
-    querySelector(selector) { return (this.found ??= {})[selector] ??= element(); },
+    querySelector(selector) { this.found ??= {}; this.found[selector] ??= element(); return this.found[selector]; },
     replaceChildren(...children) { this.children = children; },
     toDataURL: () => 'data:image/png;base64,',
     append(...children) { this.children.push(...children); }, remove() {},
@@ -49,7 +48,7 @@ async function mount({ location = { search: '', hostname: 'example.test' }, hist
     },
   });
   const html = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
-  elements = Object.fromEntries([...html.matchAll(/id="([^"]+)"/g)].map(([, id]) => [id, element()]));
+  const elements = Object.fromEntries([...html.matchAll(/id="([^"]+)"/g)].map(([, id]) => [id, element()]));
   const source = `const {${Object.keys(game)}} = game;\n`
     + ['./convert.js', './account.js', './library.js', './generator.js', './sync.js', './chat.js', './create.js', './gauntlet.js', './dialog.js', './settings.js', './freeplay.js', './gallery.js', './account-ui.js', './board.js'].map(inline).join('\n')
     + readFileSync(new URL('./app.js', import.meta.url), 'utf8').replace(/^import .*$/gm, '');
@@ -92,7 +91,7 @@ async function mount({ location = { search: '', hostname: 'example.test' }, hist
   const pointer = (id, x, y, type) => ({ pointerId: id, pointerType: 'touch', clientX: x, clientY: y, type });
   const board = elements.board;
   // A move ends once every flying jewel has landed, a frame after its flight.
-  const settle = async () => { await new Promise(resolve => setImmediate(resolve)); for (let i = 0; i < 100 && app.isBusy(); i++) await new Promise(resolve => setTimeout(resolve, 2)); assert.equal(app.isBusy(), false); };
+  const settle = async () => { await new Promise(resolve => { setImmediate(resolve); }); for (let i = 0; i < 100 && app.isBusy(); i++) await new Promise(resolve => { setTimeout(resolve, 2); }); assert.equal(app.isBusy(), false); };
   const tap = async (x, y) => {
     board.onpointerdown(pointer(1, x, y, 'pointerdown'));
     board.onpointerup(pointer(1, x, y, 'pointerup'));
@@ -216,7 +215,7 @@ test('a visit to the http address hands its saves to https in the link and leave
   const { running } = await mount({ location, wait: false });
   running.catch(() => {});
   // Packing the saves is compressed asynchronously, so give it real time on a slow machine.
-  for (let i = 0; i < 400 && !destination; i++) await new Promise(resolve => setTimeout(resolve, 5));
+  for (let i = 0; i < 400 && !destination; i++) await new Promise(resolve => { setTimeout(resolve, 5); });
   assert.match(destination, /^https:\/\/momoswebsiteofthehour\.com\/(#carry=[zj][\w-]+)?$/);
 });
 
@@ -299,7 +298,7 @@ test('bonus puzzles live on Free play\'s Bonus tab, not the levels, and its dot 
 });
 
 // A signed-in browser: bob, friends with billy, talking to a fake server.
-const tick = (ms = 15) => new Promise(resolve => setTimeout(resolve, ms));
+const tick = (ms = 15) => new Promise(resolve => { setTimeout(resolve, ms); });
 const sent = { id: 'custom-sent1', title: 'From <b>her</b>', width: 2, height: 2, colors: ['#0088ff', '#ffee00'], pixels: [0, 1, 0, 1] };
 const signedIn = { 'little-jewel:account': JSON.stringify({ name: 'bob', token: 'tok', friends: ['billy'] }) };
 function fakeServer({ messages = [], library = [], unread = 0, notify = { messages: true, puzzles: true, finished: true } } = {}) {
@@ -510,7 +509,7 @@ test('no pop-up on opening, even on an iPhone, and the old Add to Home Screen no
 });
 
 // The create pop-up, from the start screen: idea → four versions → Play now, Save or Try again.
-function painter(jobs = { n: 0 }, candidates) {
+function painter(jobs = { n: 0 }, candidates = null) {
   const server = fakeServer();
   return (method, path, body) => {
     if (path === '/api/jobs' && method === 'POST') { jobs.n++; jobs.prompt = body.prompt; jobs.photo = body.photo; return [202, { id: `j${jobs.n}` }]; }
@@ -621,7 +620,7 @@ test('Free play shows gauntlets on their own tab, each puzzle revealed only afte
     const lists = box.children.filter((_, n) => n % 2 === 1);
     return { box, headings: box.children.filter((_, n) => n % 2 === 0).map(h => h.textContent), cards: lists.map(list => list.children.map(card => card.markup || card.innerHTML)) };
   };
-  let { box, headings, cards } = section();
+  let { headings, cards } = section();
   assert.equal(cards.length, 2, 'two gauntlets, newest first');
   assert.match(headings[0], /0 of 5 done/);
   assert.match(cards[0][0], /Soup 1/, 'the first puzzle is shown');

@@ -8,7 +8,7 @@
 // Gauntlet tab, revealed one at a time: a puzzle stays hidden until the one before
 // it is finished.
 import { requestPuzzles, pictureToArt } from './generator.js';
-import { online, ServerError } from './account.js';
+import { online, ServerError, STATUS } from './account.js';
 
 const SIZE = 5;
 const MEMBER = /^custom-(g?)([a-z0-9]{8})([0-9])$/;
@@ -70,7 +70,7 @@ export function createGauntlet(deps) {
     } catch (error) {
       deps.track('gauntlet_start', { ok: false, error: error.message, status: error.status });
       if (mine !== run) return;
-      if (error instanceof ServerError && error.status === 401) return deps.signIn('Please sign in again.', start);
+      if (error instanceof ServerError && error.status === STATUS.UNAUTHORIZED) return deps.signIn('Please sign in again.', start);
       status(error.message || 'Something went wrong.');
     }
   }

@@ -117,19 +117,29 @@ export const jewelsHome = (art, save) => { const state = art && restore(art, sav
 // own copy must win, such as the one being played right now.
 export function mergeSaves(mine, theirs, builtIns = [], keep = new Set()) {
   const removed = [...new Set([...list(mine.removed), ...list(theirs.removed)])].filter(id => typeof id === 'string');
-  const gone = new Set(removed), custom = [];
-  for (const art of [...list(mine.custom), ...list(theirs.custom)])
-    if (isArt(art) && !gone.has(art.id) && !custom.some(c => c.id === art.id)) custom.push(art);
+  const gone = new Set(removed), custom = madeInEither(mine, theirs, gone);
   const arts = new Map([...builtIns, ...custom].map(a => [a.id, a]));
   const ours = mine.saves || {}, other = theirs.saves || {}, saves = {};
   for (const id of new Set([...Object.keys(ours), ...Object.keys(other)])) {
     if (gone.has(id)) continue;
     const [a, b] = [ours[id], other[id]].map(s => s && typeof s === 'object' ? s : null);
-    if (!a || !b || keep.has(id)) { saves[id] = a || b; continue; }
-    const gain = jewelsHome(arts.get(id), b) - jewelsHome(arts.get(id), a);
-    saves[id] = gain > 0 || (gain === 0 && (b.savedAt || 0) > (a.savedAt || 0)) ? b : a;
+    saves[id] = !a || !b || keep.has(id) ? a || b : betterSave(arts.get(id), a, b);
   }
   return { saves, custom, removed };
+}
+
+// Every puzzle made in either copy, once, except removed ones.
+function madeInEither(mine, theirs, gone) {
+  const custom = [];
+  for (const art of [...list(mine.custom), ...list(theirs.custom)])
+    if (isArt(art) && !gone.has(art.id) && !custom.some(c => c.id === art.id)) custom.push(art);
+  return custom;
+}
+
+// Of two copies of one puzzle's save, the one to keep: more jewels home, then the more recent.
+function betterSave(art, a, b) {
+  const gain = jewelsHome(art, b) - jewelsHome(art, a);
+  return gain > 0 || (gain === 0 && (b.savedAt || 0) > (a.savedAt || 0)) ? b : a;
 }
 
 export function storeSnapshot(snap) {

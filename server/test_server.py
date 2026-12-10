@@ -817,7 +817,7 @@ class JobTest(Harness):
         model = FakeModel()
         view = self.run_job(self.job("gauntlet", "gauntlet"), model)
         self.assertEqual((view["status"], view["painted"], view["total"]), ("done", 5, 5))
-        for puzzle, prompt in zip(view["puzzles"], model.prompts):
+        for puzzle, prompt in zip(view["puzzles"], model.prompts, strict=True):
             self.assertEqual(puzzle["subject"], " ".join(puzzle["words"]), "without the artist, the soup itself")
             self.assertEqual(prompt, f"{puzzle['subject']}, one subject centered, {generator.STYLE}")
             self.assertTrue(valid(puzzle["art"]))

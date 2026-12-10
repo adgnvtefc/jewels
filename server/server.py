@@ -95,6 +95,7 @@ waiting: queue.Queue[str] = queue.Queue()
 lock = threading.Lock()
 model_state = {"status": "loading" if USE_MODEL else "off", "error": None}
 failures: deque[float] = deque()
+MAX_FAILURES, FAILURE_WINDOW = 20, 600  # wrong passwords allowed in that many seconds
 
 
 def update(job_id: str, **fields) -> None:
@@ -239,9 +240,9 @@ def public_view(job: dict) -> dict:
 def locked_out() -> bool:
     # Throttle guessing: after 20 wrong passwords in 10 minutes, refuse all sign-ins for a while.
     now = time.time()
-    while failures and failures[0] < now - 600:
+    while failures and failures[0] < now - FAILURE_WINDOW:
         failures.popleft()
-    return len(failures) >= 20
+    return len(failures) >= MAX_FAILURES
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -417,8 +418,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(404, {"error": "Not found."})
         self.send(200, {"ok": True})
 
-    def log_message(self, format: str, *args) -> None:
-        print(f"{self.address_string()} {format % args}", flush=True)
+    def log_message(self, fmt: str, *args) -> None:
+        print(f"{self.address_string()} {fmt % args}", flush=True)
 
 
 def send_notices(now: int | None = None) -> int:

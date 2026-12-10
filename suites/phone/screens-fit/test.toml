@@ -1,0 +1,2 @@
+description = "In a phone-sized Chrome, each app screen fits (signed in or not, only the chat and the lists scroll, pinch-to-zoom stays on), and the main flows work end to end: chat cards and retry, syncing both ways, a move on the board, and pinching the board."
+run = "{python} -m pytest -q -p no:cacheprovider --browser-channel chrome {test_dir}"

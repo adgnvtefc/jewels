@@ -12,7 +12,7 @@
 // the painter test, two are "current" (the artist's rewrite, convert.js) and two "painter"
 // (the words as typed, painter v3), shuffled; each pick records its pipeline and its place.
 import { requestPuzzles, pictureToArt } from './generator.js';
-import { online, ServerError } from './account.js';
+import { online, ServerError, STATUS } from './account.js';
 
 // deps: { $, show(markup, then), esc, thumbnail, track,
 //         keep(puzzle) → saved?, play(puzzle), freePlay(), signIn(note, then) }
@@ -102,7 +102,7 @@ export function createMaker(deps) {
     } catch (error) {
       deps.track('llm_generate', { ok: false, prompt: idea, photo: Boolean(photo), error: error.message, status: error.status, ms: Date.now() - started });
       if (mine !== run) return;
-      if (error instanceof ServerError && error.status === 401) return deps.signIn('Please sign in again.', () => ask(idea, photo));
+      if (error instanceof ServerError && error.status === STATUS.UNAUTHORIZED) return deps.signIn('Please sign in again.', () => ask(idea, photo));
       status(error.message || 'Something went wrong.');
       lock(false);
     }

@@ -2,7 +2,11 @@
 // reduce to a few colors, then clear specks that would become lone jewels.
 // Works on raw RGBA bytes so it runs the same in the browser and in tests.
 
-const linear = c => (c /= 255) <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+const RGB = 3;                   // channels in a colour
+const SRGB_LINEAR_BELOW = 0.04045; // where the sRGB curve turns straight
+const SAME_COLOR = 1e-6;          // colour distance that counts as no distance
+const KMEANS_ROUNDS = 24;         // most rounds of k-means before it stops anyway
+const linear = c => (c /= 255) <= SRGB_LINEAR_BELOW ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
 
 // OKLab distances track perceived color difference far better than RGB.
 function oklab([r, g, b]) {
@@ -19,8 +23,35 @@ function oklab([r, g, b]) {
 const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 const hex = rgb => '#' + rgb.map(v => Math.round(v).toString(16).padStart(2, '0')).join('');
 
+// Cells of a size × size grid, by index. The cells within `radius` of cell i, not i itself,
+// row by row; and the four beside it (right, left, below, above). Only cells on the grid.
+function neighbours(i, size, radius = 1) {
+  const x = i % size, y = Math.floor(i / size), found = [];
+  for (let dy = -radius; dy <= radius; dy++) for (let dx = -radius; dx <= radius; dx++) {
+    const nx = x + dx, ny = y + dy;
+    if ((dx || dy) && nx >= 0 && ny >= 0 && nx < size && ny < size) found.push(ny * size + nx);
+  }
+  return found;
+}
+const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+function sides(i, size) {
+  const x = i % size, y = Math.floor(i / size), found = [];
+  for (const [dx, dy] of SIDES) {
+    const nx = x + dx, ny = y + dy;
+    if (nx >= 0 && ny >= 0 && nx < size && ny < size) found.push(ny * size + nx);
+  }
+  return found;
+}
+
 // Area-average a centered square crop down to size × size, compositing
 // transparency over white.
+// Adds one source pixel (at byte p) to a running sum as if laid over white, so a
+// transparent pixel counts as white.
+function addOverWhite(sum, rgba, p) {
+  const a = rgba[p + 3] / 255;
+  for (let c = 0; c < RGB; c++) sum[c] += rgba[p + c] * a + 255 * (1 - a);
+}
+
 export function downscale(rgba, width, height, size) {
   const side = Math.min(width, height), x0 = Math.floor((width - side) / 2), y0 = Math.floor((height - side) / 2);
   const cells = [];
@@ -28,10 +59,7 @@ export function downscale(rgba, width, height, size) {
     const sx0 = x0 + Math.floor(x * side / size), sx1 = Math.max(sx0 + 1, x0 + Math.floor((x + 1) * side / size));
     const sy0 = y0 + Math.floor(y * side / size), sy1 = Math.max(sy0 + 1, y0 + Math.floor((y + 1) * side / size));
     const sum = [0, 0, 0];
-    for (let sy = sy0; sy < sy1; sy++) for (let sx = sx0; sx < sx1; sx++) {
-      const p = (sy * width + sx) * 4, a = rgba[p + 3] / 255;
-      for (let c = 0; c < 3; c++) sum[c] += rgba[p + c] * a + 255 * (1 - a);
-    }
+    for (let sy = sy0; sy < sy1; sy++) for (let sx = sx0; sx < sx1; sx++) addOverWhite(sum, rgba, (sy * width + sx) * 4);
     const n = (sx1 - sx0) * (sy1 - sy0);
     cells.push(sum.map(v => v / n));
   }
@@ -48,18 +76,18 @@ function quantize(labs, k) {
   for (let n = 0; n < k; n++) {
     labs.forEach((p, i) => { nearest[i] = Math.min(nearest[i], distance(p, seed)); });
     const far = nearest.indexOf(Math.max(...nearest));
-    if (nearest[far] < 1e-6) break;
+    if (nearest[far] < SAME_COLOR) break;
     seed = labs[far];
     centers.push([...seed]);
   }
   let labels = labs.map(() => 0);
-  for (let iteration = 0; iteration < 24; iteration++) {
+  for (let iteration = 0; iteration < KMEANS_ROUNDS; iteration++) {
     const next = labs.map(p => centers.reduce((best, c, j) => distance(p, c) < distance(p, centers[best]) ? j : best, 0));
     const changed = next.some((l, i) => l !== labels[i]);
     labels = next;
     centers.forEach((c, j) => {
       const members = labs.filter((_, i) => labels[i] === j);
-      if (members.length) for (let d = 0; d < 3; d++) c[d] = members.reduce((s, p) => s + p[d], 0) / members.length;
+      if (members.length) for (let d = 0; d < RGB; d++) c[d] = members.reduce((s, p) => s + p[d], 0) / members.length;
     });
     if (!changed && iteration) break;
   }
@@ -87,18 +115,11 @@ function mergeSimilar(labels, centers, threshold) {
 function despeckle(labels, size, centers = null, keepAbove = Infinity) {
   const next = [...labels];
   for (let i = 0; i < labels.length; i++) {
-    const x = i % size, y = Math.floor(i / size), around = new Map();
-    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-      const nx = x + dx, ny = y + dy;
-      if ((dx || dy) && nx >= 0 && nx < size && ny >= 0 && ny < size) {
-        const l = labels[ny * size + nx];
-        around.set(l, (around.get(l) || 0) + 1);
-      }
-    }
-    if (!around.has(labels[i])) {
-      const replacement = [...around].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0][0];
-      if (!centers || distance(centers[labels[i]], centers[replacement]) < keepAbove) next[i] = replacement;
-    }
+    const around = new Map();
+    for (const j of neighbours(i, size)) around.set(labels[j], (around.get(labels[j]) || 0) + 1);
+    if (around.has(labels[i])) continue;
+    const replacement = [...around].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0][0];
+    if (!centers || distance(centers[labels[i]], centers[replacement]) < keepAbove) next[i] = replacement;
   }
   return next;
 }
@@ -106,49 +127,41 @@ function despeckle(labels, size, centers = null, keepAbove = Infinity) {
 // Anti-aliased edges: a pixel whose color lies between two different colors near it (grey
 // between a black outline and white) is the soft edge of a line, not a color of its own.
 // It joins the closer of the two. A pixel deep inside one color has nothing to blend between.
-function removeBlends(labels, size, centers, eps, minSpan, radius = 2) {
+function removeBlends(labels, size, centers, { eps, minSpan, radius = 2 }) {
   const next = [...labels];
   for (let i = 0; i < labels.length; i++) {
-    const j = labels[i], x = i % size, y = Math.floor(i / size), near = new Set();
-    for (let dy = -radius; dy <= radius; dy++) for (let dx = -radius; dx <= radius; dx++) {
-      const nx = x + dx, ny = y + dy;
-      if (nx >= 0 && ny >= 0 && nx < size && ny < size && labels[ny * size + nx] !== j) near.add(labels[ny * size + nx]);
-    }
-    if (near.size < 2) continue;
-    const others = [...near];
-    let best = null, bestExcess = Infinity;
-    for (let a = 0; a < others.length; a++) for (let b = a + 1; b < others.length; b++) {
-      const ca = centers[others[a]], cb = centers[others[b]], span = distance(ca, cb);
-      if (span < minSpan) continue;
-      const excess = (distance(ca, centers[j]) + distance(centers[j], cb) - span) / span;
-      if (excess <= eps && excess < bestExcess) {
-        bestExcess = excess; best = distance(ca, centers[j]) <= distance(cb, centers[j]) ? others[a] : others[b];
-      }
-    }
-    if (best !== null) next[i] = best;
+    const j = labels[i];
+    const others = [...new Set(neighbours(i, size, radius).map(n => labels[n]).filter(l => l !== j))];
+    if (others.length <= 1) continue;
+    const edge = edgeOf(j, others, centers, eps, minSpan);
+    if (edge !== null) next[i] = edge;
   }
   return next;
 }
 
+// The color that color j is a soft edge of, or null when j is a color of its own. Of every
+// pair of nearby colors at least minSpan apart, the pair whose line j lies closest to (within
+// eps); of that pair, the color nearer j.
+function edgeOf(j, others, centers, eps, minSpan) {
+  let best = null, bestExcess = Infinity;
+  for (let a = 0; a < others.length; a++) for (let b = a + 1; b < others.length; b++) {
+    const ca = centers[others[a]], cb = centers[others[b]], span = distance(ca, cb);
+    if (span < minSpan) continue;
+    const excess = (distance(ca, centers[j]) + distance(centers[j], cb) - span) / span;
+    if (excess <= eps && excess < bestExcess) {
+      bestExcess = excess; best = distance(ca, centers[j]) <= distance(cb, centers[j]) ? others[a] : others[b];
+    }
+  }
+  return best;
+}
+
 // Small separate blobs inside the subject that clearly differ from what surrounds them:
 // eyes, seeds, spots, flakes. Blobs touching the background are silhouette, not features.
-function findFeatures(labels, from, centers, bg, minArea, maxArea, minContrast) {
+function findFeatures(labels, from, centers, bg, { minArea, maxArea, minContrast }) {
   const seen = new Uint8Array(labels.length), found = [];
   for (let start = 0; start < labels.length; start++) {
     if (seen[start] || labels[start] === bg) continue;
-    const l = labels[start], cells = [start], around = new Map();
-    seen[start] = 1;
-    let touchesBg = false;
-    for (let k = 0; k < cells.length; k++) {
-      const i = cells[k], x = i % from, y = Math.floor(i / from);
-      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-        const nx = x + dx, ny = y + dy;
-        if (nx < 0 || ny < 0 || nx >= from || ny >= from) continue;
-        const j = ny * from + nx, m = labels[j];
-        if (m === l) { if (!seen[j]) { seen[j] = 1; cells.push(j); } }
-        else { if (m === bg) touchesBg = true; around.set(m, (around.get(m) || 0) + 1); }
-      }
-    }
+    const l = labels[start], { cells, around, touchesBg } = floodBlob(labels, from, start, bg, seen);
     if (touchesBg || cells.length < minArea || cells.length > maxArea || !around.size) continue;
     const surround = [...around].sort((a, b) => b[1] - a[1])[0][0];
     if (distance(centers[l], centers[surround]) < minContrast) continue;
@@ -157,6 +170,26 @@ function findFeatures(labels, from, centers, bg, minArea, maxArea, minContrast) 
                  x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) });
   }
   return found;
+}
+
+// The one-color blob that cell `start` belongs to (cells touching side by side), marking its
+// cells seen; how often each other color borders it; and whether it touches the background.
+function floodBlob(labels, from, start, bg, seen) {
+  const l = labels[start], cells = [start], around = new Map();
+  seen[start] = 1;
+  let touchesBg = false;
+  for (let k = 0; k < cells.length; k++) {
+    for (const j of sides(cells[k], from)) {
+      const m = labels[j];
+      if (m !== l) {
+        if (m === bg) touchesBg = true;
+        around.set(m, (around.get(m) || 0) + 1);
+      } else if (!seen[j]) {
+        seen[j] = 1; cells.push(j);
+      }
+    }
+  }
+  return { cells, around, touchesBg };
 }
 
 // A feature that lost every square it covers gets one jewel at its centre.
@@ -253,29 +286,38 @@ export const LIGHTER = { unblend: true, clean: 'soft', thin: true, keepFeatures:
 //   keepFeatures: a small blob that clearly differs from its surroundings (an eye, a seed)
 //     keeps at least one jewel
 //   clean: 'soft' clears lone specks but keeps lone pixels that differ by keepAbove or more
-export function convertImage(rgba, width, height, { size = 32, colors = 12, merge = 0.045, clean = true, fit = true, detail = 4, id = 'custom', title = 'Custom',
-  unblend = false, blendEps = 0.08, blendSpan = 0.2, thin = false, keepFeatures = false, featureMin = 3, featureMax = 80, featureContrast = 0.2, keepAbove = 0.2 } = {}) {
+// convertImage's settings and their defaults; the notes above say what each one does.
+const CONVERT_DEFAULTS = Object.freeze({
+  size: 32, colors: 12, merge: 0.045, clean: true, fit: true, detail: 4, id: 'custom', title: 'Custom',
+  unblend: false, blendEps: 0.08, blendSpan: 0.2, thin: false, keepFeatures: false,
+  featureMin: 3, featureMax: 80, featureContrast: 0.2, keepAbove: 0.2,
+});
+export function convertImage(rgba, width, height, settings = {}) {
+  // A setting left out, or given as undefined, takes its default.
+  const o = { ...CONVERT_DEFAULTS };
+  for (const [key, value] of Object.entries(settings)) if (value !== undefined) o[key] = value;
   // Choose the palette at detail × the final size, then vote down to it.
-  const from = size * detail, fine = downscale(rgba, width, height, from);
-  let { labels, centers } = quantize(fine.map(oklab), colors);
-  labels = mergeSimilar(labels, centers, merge);
+  const from = o.size * o.detail, fine = downscale(rgba, width, height, from);
+  const { labels: first, centers } = quantize(fine.map(oklab), o.colors);
+  let labels = mergeSimilar(first, centers, o.merge);
   const groups = new Map();
   labels.forEach((l, i) => { if (!groups.has(l)) groups.set(l, []); groups.get(l).push(fine[i]); });
   // After the groups, so a color's shade is the average of its own pixels, not of the edges it absorbs.
-  if (unblend) labels = removeBlends(labels, from, centers, blendEps, blendSpan);
+  if (o.unblend) labels = removeBlends(labels, from, centers, { eps: o.blendEps, minSpan: o.blendSpan });
   const fineLabels = labels;
-  labels = detail === 1 && !fit ? labels : vote(labels, from, size, fit);
-  if (thin) labels = thinOutline(labels, size, background(labels, size));
-  if (keepFeatures) {
-    const box = cropBox(fineLabels, from, fit);
-    stampFeatures(labels, size, findFeatures(fineLabels, from, centers, box.bg, featureMin, featureMax, featureContrast), box);
+  labels = o.detail === 1 && !o.fit ? labels : vote(labels, from, o.size, o.fit);
+  if (o.thin) labels = thinOutline(labels, o.size, background(labels, o.size));
+  if (o.keepFeatures) {
+    const box = cropBox(fineLabels, from, o.fit);
+    const features = findFeatures(fineLabels, from, centers, box.bg, { minArea: o.featureMin, maxArea: o.featureMax, minContrast: o.featureContrast });
+    stampFeatures(labels, o.size, features, box);
   }
-  if (clean === 'soft') labels = despeckle(labels, size, centers, keepAbove);
-  else if (clean) labels = despeckle(labels, size);
+  if (o.clean === 'soft') labels = despeckle(labels, o.size, centers, o.keepAbove);
+  else if (o.clean) labels = despeckle(labels, o.size);
   // Renumber by frequency and color each group with its members' average.
   const used = [...new Set(labels)].map(j => ({ j, n: labels.filter(l => l === j).length, members: groups.get(j) }))
     .sort((a, b) => b.n - a.n || a.j - b.j);
   const index = new Map(used.map((u, n) => [u.j, n]));
   const palette = used.map(u => hex([0, 1, 2].map(c => u.members.reduce((s, p) => s + p[c], 0) / u.members.length)));
-  return { id, title, width: size, height: size, colors: palette, pixels: labels.map(l => index.get(l)) };
+  return { id: o.id, title: o.title, width: o.size, height: o.size, colors: palette, pixels: labels.map(l => index.get(l)) };
 }

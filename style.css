@@ -6,8 +6,9 @@
 }
 * { box-sizing: border-box; }
 /* The screens fit the window and never scroll; only the chat, the shelf and long pop-ups do.
-   Pinching zooms the board (app.js), not the page. */
-html, body { height: 100%; overflow: hidden; overscroll-behavior: none; touch-action: pan-x pan-y; }
+   Pinching the board zooms the board (board.js); pinching anywhere else zooms the page, for anyone
+   who needs it to read. A quick double tap is two taps, never a zoom. */
+html, body { height: 100%; overflow: hidden; overscroll-behavior: none; touch-action: manipulation; }
 body { margin: 0; }
 [hidden] { display: none !important; }
 button {

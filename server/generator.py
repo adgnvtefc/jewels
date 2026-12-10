@@ -47,6 +47,8 @@ PHOTO_ARTIST = ROOT / "agents" / "photo-artist.md"
 ARTIST_MAX_TOKENS = 2048  # the reply is one short line; the rest is for the model's thinking
 PHOTO_SIDE = 768  # a photo's longer side as the artist sees it
 MAX_PHOTO_BYTES = 2 * 1024 * 1024
+MAX_PHOTO_PIXELS = 50_000_000
+CONVERT_ATTEMPTS = 2  # once more on a fresh process, if the old one died
 
 CANDIDATES = 4
 GAUNTLET_SIZE = 5
@@ -65,7 +67,7 @@ PHOTO_STRENGTHS = (0.08, 0.15)
 # The painter test (PAINTER_TEST=1): two of Create puzzle's four candidates come from the
 # "painter" pipeline, shown in a random order, and each job is kept in data/painter-test/.
 PAINTER_TEST = os.environ.get("PAINTER_TEST", "0") == "1"
-PAINTER_DIR = Path(os.environ.get("PAINTER_DIR", ROOT / "painter")).expanduser()
+PAINTER_DIR = Path(os.environ.get("PAINTER_DIR", ROOT / "vendor" / "painter")).expanduser()
 PAINTER_STYLE = "idylwild"
 PAINTER_COLORS = 10
 PAINTER_TEST_DIR = ROOT / "data" / "painter-test"
@@ -126,7 +128,7 @@ def clean_photo(data) -> str | None:
         if len(raw) > MAX_PHOTO_BYTES:
             return None
         image = Image.open(io.BytesIO(raw))
-        if image.width * image.height > 50_000_000:
+        if image.width * image.height > MAX_PHOTO_PIXELS:
             return None
         image = ImageOps.exif_transpose(image).convert("RGB")
         image.thumbnail((PHOTO_SIDE, PHOTO_SIDE))
@@ -283,7 +285,7 @@ class Converter:
         request = {"width": image.width, "height": image.height, "options": {"title": title, **(options or {})},
                    "rgba": base64.b64encode(image.tobytes()).decode()}
         with self.lock:
-            for attempt in (1, 2):  # once more on a fresh process, if the old one died
+            for attempt in range(1, CONVERT_ATTEMPTS + 1):
                 try:
                     if self.process is None or self.process.poll() is not None:
                         self._start()
@@ -294,7 +296,7 @@ class Converter:
                     break
                 except (OSError, ValueError):
                     self._stop()
-                    if attempt == 2:
+                    if attempt == CONVERT_ATTEMPTS:
                         raise
         if "error" in reply:
             raise RuntimeError(f"convert.js: {reply['error']}")

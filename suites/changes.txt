@@ -1,0 +1,4 @@
+# Every test added or replaced through `hotel add` and `hotel edit`, oldest first.
+# when | what | suite/test | why
+2026-12-10 15:56 | added  | phone/screens-fit | Turns the phone checks done by hand into tests, using hotel.phone.
+2026-12-10 17:47 | edited | phone/screens-fit | Adds the end-to-end checks of the chat, sync, board and pinch flows changed in the lint cleanup; fixes the fake /api/saves reply, which had the wrong shape; fails on any page error. | old version kept as screens-fit_old

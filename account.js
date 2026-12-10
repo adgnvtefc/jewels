@@ -8,9 +8,13 @@
 const PUBLIC_SERVER = 'https://hanmos-mac-studio.tail6c4683.ts.net';
 const SERVER = 'little-jewel:generator-url', ACCOUNT = 'little-jewel:account';
 const OLD_PASSWORD = 'little-jewel:generator-password';
+// The server's error statuses the app tells apart.
+export const STATUS = Object.freeze({ BAD_REQUEST: 400, UNAUTHORIZED: 401, FORBIDDEN: 403, NOT_FOUND: 404, CONFLICT: 409 });
 
 const getItem = key => { try { return localStorage.getItem(key); } catch { return null; } };
-const setItem = (key, value) => { try { value == null ? localStorage.removeItem(key) : localStorage.setItem(key, value); } catch {} };
+const setItem = (key, value) => {
+  try { if (value == null) localStorage.removeItem(key); else localStorage.setItem(key, value); } catch {}
+};
 
 const onThisMachine = url => /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(url || '');
 const override = new URLSearchParams(location.search).get('server')?.replace(/\/+$/, '');
@@ -54,7 +58,7 @@ export async function request(path, { method = 'GET', body } = {}) {
     });
   } catch { throw new ServerError('The server is offline right now.'); }
   const reply = await response.json().catch(() => ({}));
-  if (response.status === 401 && account?.token && path !== '/api/login') {
+  if (response.status === STATUS.UNAUTHORIZED && account?.token && path !== '/api/login') {
     setItem(ACCOUNT, JSON.stringify({ ...account, token: null }));
     onSignedOut();
   }

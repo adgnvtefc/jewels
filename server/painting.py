@@ -1,6 +1,6 @@
 """Painter v3: turns a painted picture into puzzle art on the Mac, for the Create puzzle test.
 
-The model is a copy of better-pixels' saved painter v3, in server/painter/ (PAINTER_DIR
+The model is a copy of better-pixels' saved painter v3, in server/vendor/painter/ (PAINTER_DIR
 points elsewhere if set); it is loaded by file path. Its output is calmed into the game's
 range by the cleanup below, a copy of better-pixels' `puzzle.calm` (2026-11-14):
   merged      colours too alike to tell apart are folded together, down to a colour budget
@@ -14,6 +14,7 @@ from pathlib import Path
 import numpy as np
 
 NEIGHBOURS = [(dy, dx) for dy in (-1, 0, 1) for dx in (-1, 0, 1) if dy or dx]
+SRGB_LINEAR_BELOW = 0.04045  # where the sRGB curve turns straight
 WHITE = [255, 255, 255]  # the painter's empty token becomes a white background
 
 _painter = None
@@ -35,7 +36,7 @@ def load(folder: Path):
 def oklab(rgb):
     """sRGB (0-255) to OKLab, where distance tracks how different two colours look."""
     c = np.asarray(rgb, float) / 255
-    c = np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+    c = np.where(c <= SRGB_LINEAR_BELOW, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
     lms = np.cbrt(c @ np.array([[0.4122214708, 0.2119034982, 0.0883024619],
                                 [0.5363325363, 0.6806995451, 0.2817188376],
                                 [0.0514459929, 0.1073969566, 0.6299787005]]))
@@ -51,7 +52,7 @@ def merged(grid, lab, most=10, closer=0.045, empty=0):
     grid = grid.copy()
     while True:
         used, counts = np.unique(grid[grid != empty], return_counts=True)
-        if len(used) < 2:
+        if len(used) <= 1:
             return grid
         gaps = np.linalg.norm(lab[used][:, None] - lab[used][None], axis=2)
         np.fill_diagonal(gaps, np.inf)
@@ -89,7 +90,7 @@ def art_from_grid(grid, palette, title: str, most: int = 10) -> dict | None:
     """Puzzle art (no id yet) from a token grid, or None if too plain to be a puzzle."""
     grid = calm(np.asarray(grid), palette, most)
     used, pixels = np.unique(grid, return_inverse=True)
-    if len(used) < 2:
+    if len(used) <= 1:
         return None
     return {"title": title, "width": 32, "height": 32,
             "colors": ["#%02x%02x%02x" % tuple(int(v) for v in palette[u]) for u in used],

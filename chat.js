@@ -2,9 +2,12 @@
 // Messages are always shown as text (textContent), never as HTML. New ones are fetched
 // every few seconds while the chat is open, once a minute otherwise, and never while the
 // page is hidden. The latest 200 are kept in this browser, so the chat opens instantly.
-import { api, online, currentAccount, friendName, displayName } from './account.js';
+import { api, online, currentAccount, friendName, displayName, STATUS } from './account.js';
 
 const KEEP = 200, OPEN_EVERY = 3000, CLOSED_EVERY = 60000;
+const NEAR_BOTTOM = 80;        // px from the bottom that still counts as reading the newest message
+const LOAD_OLDER_WITHIN = 60;  // px from the top at which older messages are fetched
+const MIN_KEYBOARD = 100;      // px; anything shorter is not an on-screen keyboard
 const clientId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
 
 // deps: { $, thumbnail, progress, findArt(id), openArt(art, maker), onUnread(count), onPuzzleNews(), say(text) }
@@ -99,35 +102,58 @@ export function createChat(deps) {
     button.onclick = () => deps.openArt(art, maker);
     return button;
   }
-  function bubble(message) {
-    const me = currentAccount()?.name, mine = message.from === me;
-    const item = node('li', `chat-message ${message.kind === 'finished' ? 'chat-note' : mine ? 'mine' : 'theirs'}`);
-    const art = message.puzzle && (deps.findArt(message.puzzle) || arts[message.puzzle]);
-    if (message.kind === 'text') {
-      item.append(node('p', 'chat-text', message.text));
-    } else if (message.kind === 'puzzle' && art) {
+  // " in 12 moves", or nothing when the count isn't known.
+  const inMoves = moves => (moves ? ` in ${moves} moves` : '');
+  // Which side of the chat a message sits on; "finished" notes sit in the middle.
+  function side(message, mine) {
+    if (message.kind === 'finished') return 'chat-note';
+    return mine ? 'mine' : 'theirs';
+  }
+  // A sent puzzle card's second line. The sender sees whether their friend finished it;
+  // the receiver sees how far they've got.
+  function cardStatus(message, art, mine) {
+    if (mine) {
       const finished = messages.find(m => m.kind === 'finished' && m.puzzle === message.puzzle && m.from === message.to);
-      const done = deps.progress(art);
-      const status = mine
-        ? finished ? `${displayName(message.to)} finished it${finished.moves ? ` in ${finished.moves} moves` : ''}` : 'Sent'
-        : done === null ? 'Not started' : done === 1 ? 'Finished' : `${Math.floor(done * 100)}%`;
-      item.append(puzzleButton(art, message.from, 'chat-card', [['chat-card-title', art.title], ['chat-card-sub', mine ? status : `from ${displayName(message.from)} · ${status}`]]));
-    } else if (message.kind === 'finished' && art) {
+      return finished ? `${displayName(message.to)} finished it${inMoves(finished.moves)}` : 'Sent';
+    }
+    const done = deps.progress(art);
+    if (done === null) return 'Not started';
+    if (done === 1) return 'Finished';
+    return `${Math.floor(done * 100)}%`;
+  }
+  // What a message shows: its text, a puzzle card, a "finished" note, or a line saying the
+  // puzzle is gone.
+  function content(message, art, mine) {
+    if (message.kind === 'text') return node('p', 'chat-text', message.text);
+    if (message.kind === 'puzzle' && art) {
+      const status = cardStatus(message, art, mine);
+      const sub = mine ? status : `from ${displayName(message.from)} · ${status}`;
+      return puzzleButton(art, message.from, 'chat-card', [['chat-card-title', art.title], ['chat-card-sub', sub]]);
+    }
+    if (message.kind === 'finished' && art) {
       const who = mine ? 'You' : displayName(message.from);
-      item.append(puzzleButton(art, message.to, 'chat-finished', [['chat-card-title', `${who} finished ${art.title}${message.moves ? ` in ${message.moves} moves` : ''}`]]));
-    } else {
-      item.append(node('p', 'chat-text chat-missing', 'A puzzle that is no longer here.'));
+      return puzzleButton(art, message.to, 'chat-finished', [['chat-card-title', `${who} finished ${art.title}${inMoves(message.moves)}`]]);
     }
-    if (message.status) {
-      const state = node(message.status === 'failed' ? 'button' : 'span', 'chat-status', message.status === 'failed' ? 'Not sent · Retry' : 'Sending…');
-      if (message.status === 'failed') state.onclick = () => deliver(message);
-      item.append(state);
-    }
+    return node('p', 'chat-text chat-missing', 'A puzzle that is no longer here.');
+  }
+  // Under a message still on its way: "Sending…", or a Retry button if it failed.
+  function sendState(message) {
+    if (message.status !== 'failed') return node('span', 'chat-status', 'Sending…');
+    const retry = node('button', 'chat-status', 'Not sent · Retry');
+    retry.onclick = () => deliver(message);
+    return retry;
+  }
+  function bubble(message) {
+    const mine = message.from === currentAccount()?.name;
+    const item = node('li', `chat-message ${side(message, mine)}`);
+    const art = message.puzzle && (deps.findArt(message.puzzle) || arts[message.puzzle]);
+    item.append(content(message, art, mine));
+    if (message.status) item.append(sendState(message));
     return item;
   }
   function render(stick = true) {
     const list = $('chatMessages');
-    const atBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 80;
+    const atBottom = list.scrollHeight - list.scrollTop - list.clientHeight < NEAR_BOTTOM;
     const items = [];
     items.push(node('li', 'chat-day', start ? (messages.length || pending.length ? 'The start of your chat' : `Say hi to ${displayName(friendName())}!`) : 'Scroll up for older messages'));
     let previous = null;
@@ -152,7 +178,7 @@ export function createChat(deps) {
       store();
     } catch (error) {
       message.status = 'failed';
-      if (error.status === 400 || error.status === 403) { pending = pending.filter(p => p !== message); deps.say?.(error.message); }
+      if (error.status === STATUS.BAD_REQUEST || error.status === STATUS.FORBIDDEN) { pending = pending.filter(p => p !== message); deps.say?.(error.message); }
     }
     render();
   }
@@ -170,7 +196,7 @@ export function createChat(deps) {
     queue({ kind: 'text', text });
   };
   $('chatText').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('chatForm').requestSubmit(); } };
-  $('chatMessages').onscroll = () => { if ($('chatMessages').scrollTop < 60) loadOlder(); };
+  $('chatMessages').onscroll = () => { if ($('chatMessages').scrollTop < LOAD_OLDER_WITHIN) loadOlder(); };
   const glide = glideWithKeyboard($);
 
   return {
@@ -215,7 +241,7 @@ function glideWithKeyboard($) {
     target = px; place();
     clearTimeout(check);
     // No keyboard came up (a hardware keyboard, say): settle back down.
-    if (px) check = setTimeout(() => { if (innerHeight - view.height - view.offsetTop < 100) { target = 0; place(); } }, 900);
+    if (px) check = setTimeout(() => { if (innerHeight - view.height - view.offsetTop < MIN_KEYBOARD) { target = 0; place(); } }, 900);
   }
   // A tap on the box: lift the chat and focus the box ourselves, so Safari doesn't scroll it
   // into view. Only touch does this; a mouse or a tab key focuses as usual, with no lift.
@@ -229,7 +255,7 @@ function glideWithKeyboard($) {
   // Once the keyboard is up its real height is known: match it, and remember it.
   view.addEventListener('resize', () => {
     const measured = Math.round(innerHeight - view.height - view.offsetTop);
-    if (document.activeElement !== box || !target || measured < 100 || measured > screen.height * 0.6) return;
+    if (document.activeElement !== box || !target || measured < MIN_KEYBOARD || measured > screen.height * 0.6) return;
     clearTimeout(check);
     if (measured !== keyboard) { keyboard = measured; try { localStorage.setItem(KEYBOARD_HEIGHT, String(measured)); } catch {} }
     lift(measured);
