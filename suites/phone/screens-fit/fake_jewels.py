@@ -53,7 +53,8 @@ class FakeServer:
         self.signed_in = signed_in
         self.requests = []
         self.replies = {"GET /api/me": ME, "GET /api/messages": NO_MESSAGES, "GET /api/notifications": {},
-                        "GET /api/saves": NO_CHANGES, "PUT /api/saves": {"results": {}}, **replies}
+                        "GET /api/saves": NO_CHANGES, "PUT /api/saves": {"results": {}},
+                        "GET /api/mail": {"mail": [], "limit": 5}, **replies}
 
     def answer(self, route):
         request = route.request

@@ -50,7 +50,7 @@ async function mount({ location = { search: '', hostname: 'example.test' }, hist
   const html = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
   const elements = Object.fromEntries([...html.matchAll(/id="([^"]+)"/g)].map(([, id]) => [id, element()]));
   const source = `const {${Object.keys(game)}} = game;\n`
-    + ['./convert.js', './account.js', './library.js', './generator.js', './sync.js', './chat.js', './create.js', './gauntlet.js', './dialog.js', './settings.js', './freeplay.js', './gallery.js', './account-ui.js', './board.js'].map(inline).join('\n')
+    + ['./convert.js', './account.js', './library.js', './generator.js', './sync.js', './chat.js', './create.js', './mail.js', './gauntlet.js', './dialog.js', './settings.js', './freeplay.js', './gallery.js', './account-ui.js', './board.js'].map(inline).join('\n')
     + readFileSync(new URL('./app.js', import.meta.url), 'utf8').replace(/^import .*$/gm, '');
   const store = { ...stored }, sorting = 'little-jewel:sorting-v2:', calls = [];
   const running = runInNewContext(`(async () => {

@@ -8,6 +8,7 @@ import { createDialog, esc } from './dialog.js';
 import { createSettings } from './settings.js';
 import { createFreePlay } from './freeplay.js';
 import { createGallery } from './gallery.js';
+import { createMail } from './mail.js';
 import { createAccountUI } from './account-ui.js';
 import { createBoard } from './board.js';
 const $ = id => document.getElementById(id);
@@ -115,6 +116,7 @@ function goHome() {
   showScreen('home'); chat.close();
   showLevels();
   renderAccount();
+  mail.refresh();
 }
 // The shown set's levels, finished ones as thumbnails, and the arrows to the other sets.
 function showLevels() {
@@ -229,7 +231,7 @@ const chat = createChat({
   say: text => { $('chatStatus').textContent = text; },
 });
 // The server stopped accepting this browser's sign-in: keep everything, and ask again.
-whenSignedOut(() => { chat.stop(); if (!$('chat').hidden) goHome(); else renderAccount(); });
+whenSignedOut(() => { chat.stop(); mail.refresh(); if (!$('chat').hidden) goHome(); else renderAccount(); });
 // A pinch on the board zooms the board (board.js), not the page: Safari's own pinch gesture is
 // turned down there. Anywhere else, pinching zooms the page as usual.
 for (const type of ['gesturestart', 'gesturechange'])
@@ -244,7 +246,11 @@ const maker = createMaker({
   play: puzzle => openPuzzle(puzzle, null, !$('chat').hidden ? 'chat' : freePlay.isOpen() ? 'freeplay' : null),
   freePlay: () => { $('modal').close(); freePlay.open('yours'); },
   signIn: (note, then) => signInPrompt({ note, then }),
+  mailChanged: () => mail.refresh(),
 });
+// Mail (mail.js): a job started from the chat sends its pick there.
+const mail = createMail({ $, show, esc, open: job => maker.openMail(job, async puzzle => { openChat(); await sendPuzzle(puzzle); }) });
+$('mailButton').onclick = () => mail.open();
 
 // The gauntlet: five word-soup puzzles in a row, from Free play (gauntlet.js).
 const gauntlet = createGauntlet({

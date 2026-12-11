@@ -133,6 +133,21 @@ UPGRADES: list[str] = [
       PRIMARY KEY (account_id, key)
     )
     """,
+    # 6: Mail: each Create puzzle job, from the moment it starts until the player picks from it
+    # (mail.py). candidates is JSON puzzle art, NULL while it's being made. for_chat: started from
+    # the chat's puzzle picker, so picking sends it. Never the photo itself.
+    """
+    CREATE TABLE mail (
+      id         TEXT PRIMARY KEY,
+      account_id INTEGER NOT NULL REFERENCES accounts(id),
+      prompt     TEXT NOT NULL,
+      photo      INTEGER NOT NULL DEFAULT 0,
+      for_chat   INTEGER NOT NULL DEFAULT 0,
+      candidates TEXT,
+      created_at INTEGER NOT NULL
+    );
+    CREATE INDEX mail_account ON mail(account_id, created_at)
+    """,
 ]
 VERSION = 1 + len(UPGRADES)
 

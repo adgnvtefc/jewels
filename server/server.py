@@ -16,7 +16,11 @@ everything but signing in and the health check needs `Authorization: Bearer <tok
     POST   /api/messages/read {friend, up_to}            -> {unread}
     GET    /api/notifications                            -> {messages, puzzles, finished}: which kinds get texts
     PUT    /api/notifications {messages?, puzzles?, finished?}  -> all three (true or false)
-    POST   /api/jobs      {prompt, photo?, quality?}     -> 202 {id}; quality "premium": Claude draws one, from words only
+    POST   /api/jobs      {prompt, photo?, quality?, for_chat?} -> 202 {id}; quality "premium": Claude draws one, from words
+                                                     only. A Create job waits in the player's Mail; 409 when it's full
+    GET    /api/mail                                     -> {mail: [{id, prompt, photo, chat, ready}], limit}
+    GET    /api/mail/<id>                                -> one job, with its candidates once ready
+    DELETE /api/mail/<id>                                -> picked from (or asked again): it leaves Mail
     POST   /api/gauntlet                                 -> 202 {id}: five word-soup puzzles (a ready one at once, if made ahead)
     GET    /api/jobs/<id>                                -> status, then candidates (create) or puzzles (gauntlet), as puzzle art
     GET    /health                                       -> 200 "ok" when puzzles can be made (the picture
@@ -56,6 +60,7 @@ import accounts  # noqa: E402  (after .env, so DB_FILE can come from it)
 import chat  # noqa: E402
 import gauntlets  # noqa: E402
 import generator  # noqa: E402
+import mail  # noqa: E402
 import prefs  # noqa: E402
 import saves  # noqa: E402
 import texts  # noqa: E402
@@ -67,7 +72,7 @@ ORIGINS = {o.strip() for o in os.environ.get(
 MODEL_PATH = os.environ.get("MODEL_PATH", "filipstrand/Z-Image-Turbo-mflux-4bit")
 USE_MODEL = os.environ.get("USE_MODEL", "1") != "0"  # 0: no picture model (for tests)
 
-MAX_WAITING = 5
+MAX_WAITING = 10  # jobs being made at once, for everyone; each player also has at most mail.MAIL_LIMIT in Mail
 MAX_PROMPT = 200
 MAX_BODY = 16 * 1024
 MAX_JOB_BODY = 3 * 1024 * 1024  # a create job can carry a photo
@@ -129,6 +134,7 @@ def worker() -> None:
         except Exception as error:
             traceback.print_exc()
             update(job_id, status="error", error=str(error)[:200])
+            mail.drop(db, job_id)  # a failed job doesn't take up one of the player's places
 
 
 def run_premium(job_id: str) -> None:
@@ -142,9 +148,11 @@ def run_premium(job_id: str) -> None:
         traceback.print_exc()
         art = None
     if not art:
+        mail.drop(db, job_id)
         update(job_id, status="error", error="Claude couldn’t draw that. Try again, or use Fast.")
         print(f"job {job_id} ({job['account']}): premium failed in {time.time() - started:.1f}s", flush=True)
         return
+    mail.ready(db, job_id, [{"variant": "claude", "art": art}])
     update(job_id, status="done", seconds=round(time.time() - started, 1), candidates=[{"variant": "claude", "art": art}])
     print(f"job {job_id} ({job['account']}): premium {job['prompt']!r} in {time.time() - started:.1f}s", flush=True)
 
@@ -179,7 +187,9 @@ def run_create(job_id: str, maker) -> None:
             generator.save_test_job(job_id, job, shown["subject"], made)
         except OSError:
             traceback.print_exc()  # keeping a copy must never cost the player their puzzles
-    update(job_id, status="done", seconds=round(time.time() - started, 1), candidates=[generator.shown(m) for m in made])
+    candidates = [generator.shown(m) for m in made]
+    mail.ready(db, job_id, candidates)
+    update(job_id, status="done", seconds=round(time.time() - started, 1), candidates=candidates)
     print(f"job {job_id} ({job['account']}): {label!r} in {time.time() - started:.1f}s "
           f"({','.join(m['variant'] for m in made)})", flush=True)
 
@@ -323,10 +333,16 @@ class Handler(BaseHTTPRequestHandler):
             ready = model_state["status"] == "ready"
             return self.send(200 if ready else 503, "ok" if ready else f"picture model {model_state['status']}")
         match = re.fullmatch(r"/api/jobs/([0-9a-f]{32})", path)
-        if path not in ("/api/me", "/api/saves", "/api/messages", "/api/notifications") and not match:
+        letter = re.fullmatch(r"/api/mail/([0-9a-f]{32})", path)
+        if path not in ("/api/me", "/api/saves", "/api/messages", "/api/notifications", "/api/mail") and not match and not letter:
             return self.send(404, {"error": "Not found."})
         if not (me := self.account()):
             return
+        if path == "/api/mail":
+            return self.send(200, {"mail": mail.listing(db, me["id"]), "limit": mail.MAIL_LIMIT})
+        if letter:
+            found = mail.one(db, me["id"], letter[1])
+            return self.send(200, found) if found else self.send(404, {"error": "Not found."})
         if path == "/api/me":
             return self.send(200, {"id": me["id"], "name": me["name"], "friends": accounts.friends_of(db, me["id"]),
                                    "unread": chat.unread(db, me["id"]), "prefs": prefs.get(db, me["id"])})
@@ -405,6 +421,8 @@ class Handler(BaseHTTPRequestHandler):
             if sum(j["status"] in ("queued", "writing", "painting", "drawing") for j in jobs.values()) >= MAX_WAITING:
                 return self.send(429, {"error": "Busy right now. Try again in a minute."})
             job_id = uuid.uuid4().hex
+            if kind == "create" and not mail.add(db, me["id"], {"id": job_id, "prompt": prompt, "photo": bool(photo), "for_chat": bool(data.get("for_chat"))}):
+                return self.send(409, {"error": f"Your mail is full ({mail.MAIL_LIMIT}/{mail.MAIL_LIMIT}). Pick from it to make more."})
             jobs[job_id] = {"id": job_id, "kind": kind, "prompt": prompt, "account": me["name"], "status": "queued", "painted": 0, "created": time.time(),
                             **({"photo": photo} if photo else {}), **({"quality": "premium"} if premium else {})}
             for old in sorted(jobs.values(), key=lambda j: j["created"])[:-KEEP_JOBS]:
@@ -434,10 +452,13 @@ class Handler(BaseHTTPRequestHandler):
     def do_DELETE(self) -> None:
         path, _ = self.route()
         match = re.fullmatch(r"/api/puzzles/([A-Za-z0-9-]{1,64})", path)
-        if not match:
+        letter = re.fullmatch(r"/api/mail/([0-9a-f]{32})", path)
+        if not match and not letter:
             return self.send(404, {"error": "Not found."})
         if not (me := self.account()):
             return
+        if letter:  # picked from, or asked again: it leaves Mail
+            return self.send(200, {"ok": True}) if mail.remove(db, me["id"], letter[1]) else self.send(404, {"error": "Not found."})
         if not saves.remove_puzzle(db, me["id"], match[1]):
             return self.send(404, {"error": "Not found."})
         self.send(200, {"ok": True})
@@ -477,6 +498,7 @@ def notice_loop() -> None:
 def main() -> None:
     global db
     db = Database()
+    mail.drop_unfinished(db)  # jobs cut off by a restart aren't resumed
     if not db.one("SELECT 1 FROM accounts"):
         print("No accounts yet: add them with accounts.py (see its docstring).", flush=True)
     print(f"backed up to {db.backup()}", flush=True)

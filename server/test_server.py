@@ -31,6 +31,7 @@ import accounts  # noqa: E402
 import chat  # noqa: E402
 import gauntlets  # noqa: E402
 import generator  # noqa: E402
+import mail  # noqa: E402
 import saves  # noqa: E402
 import server  # noqa: E402
 import texts  # noqa: E402
@@ -923,6 +924,75 @@ class PremiumTest(Harness):
         self.assertEqual(self.call("POST", "/api/jobs", {"prompt": "a red ball", "photo": photo_url(), "quality": "premium"}, token=self.bob)[0], 400)
         self.assertEqual(self.call("POST", "/api/jobs", {"prompt": "a red ball"}, token=self.bob)[0], 503, "Fast still needs the picture model")
 
+
+
+def bob_id():
+    return server.db.one("SELECT id FROM accounts WHERE name = 'bob'")["id"]
+
+
+class MailTest(Harness):
+    """Mail: each Create job waits for its player until they pick from it; at most five each."""
+
+    def setUp(self):
+        super().setUp()
+        with server.db.transaction() as conn:
+            conn.execute("DELETE FROM mail")
+
+    def make(self, prompt="a red ball", art=True, token=None, **extra):
+        drawn = generator.read_drawing(drawing()) if art else None
+        with mock.patch.object(generator, "claude_art", return_value=drawn):
+            status, body = self.call("POST", "/api/jobs", {"prompt": prompt, "quality": "premium", **extra}, token=token or self.bob)
+            for _ in range(100 if status == 202 else 0):
+                if self.call("GET", f"/api/jobs/{body['id']}", token=token or self.bob)[1]["status"] in ("done", "error"):
+                    break
+                time.sleep(0.05)
+        return status, body
+
+    def mail(self, token=None):
+        return self.call("GET", "/api/mail", token=token or self.bob)[1]
+
+    def test_a_job_waits_in_mail_until_picked_from(self):
+        _, body = self.make("a red ball", for_chat=True)
+        listing = self.mail()
+        self.assertEqual(listing["limit"], 5)
+        self.assertEqual(listing["mail"], [{"id": body["id"], "prompt": "a red ball", "photo": False, "chat": True, "ready": True}])
+        job = self.call("GET", f"/api/mail/{body['id']}", token=self.bob)[1]
+        self.assertEqual(len(job["candidates"]), 1)
+        self.assertTrue(valid(job["candidates"][0]["art"]))
+        self.assertEqual(self.call("DELETE", f"/api/mail/{body['id']}", token=self.bob)[0], 200)
+        self.assertEqual(self.mail()["mail"], [])
+
+    def test_a_job_being_made_shows_as_not_ready(self):
+        job_id = "f" * 32
+        self.assertTrue(mail.add(server.db, bob_id(), {"id": job_id, "prompt": "a boat", "photo": False, "for_chat": False}))
+        self.assertEqual(self.mail()["mail"][0]["ready"], False)
+        self.assertIsNone(self.call("GET", f"/api/mail/{job_id}", token=self.bob)[1]["candidates"])
+
+    def test_five_at_most_ready_or_not_and_picking_one_makes_room(self):
+        ids = [self.make(f"thing {n}")[1]["id"] for n in range(5)]
+        status, body = self.make("one too many")
+        self.assertEqual(status, 409)
+        self.assertIn("5/5", body["error"])
+        self.assertEqual(self.mail(self.billy)["mail"], [], "each player has their own mail")
+        self.assertEqual(self.make("billy's", token=self.billy)[0], 202, "and their own five")
+        self.call("DELETE", f"/api/mail/{ids[0]}", token=self.bob)
+        self.assertEqual(self.make("now there's room")[0], 202)
+
+    def test_a_failed_job_leaves_mail(self):
+        self.make("a red ball", art=False)
+        self.assertEqual(self.mail()["mail"], [])
+
+    def test_a_player_cannot_open_or_remove_another_players_mail(self):
+        job_id = self.make()[1]["id"]
+        self.assertEqual(self.call("GET", f"/api/mail/{job_id}", token=self.billy)[0], 404)
+        self.assertEqual(self.call("DELETE", f"/api/mail/{job_id}", token=self.billy)[0], 404)
+        self.assertEqual(len(self.mail()["mail"]), 1)
+
+    def test_jobs_cut_off_by_a_restart_are_dropped_and_ready_ones_kept(self):
+        self.make("kept")
+        mail.add(server.db, bob_id(), {"id": "e" * 32, "prompt": "cut off", "photo": False, "for_chat": False})
+        mail.drop_unfinished(server.db)
+        self.assertEqual([job["prompt"] for job in self.mail()["mail"]], ["kept"])
 
 class ReadyGauntletTest(Harness):
     """Gauntlets made ahead: one per account, made a puzzle at a time, handed out once."""

@@ -4,6 +4,10 @@
 // try again: back to the first pop-up, with the words and photo as they were, until Create.
 // Closing the pop-up at that point keeps it in Free play.
 //
+// Every Create job also waits in Mail (server/mail.py), so the pop-up can be closed while it's
+// made. If the pop-up is still open the result shows here as before; otherwise the player opens
+// it from Mail (openMail), on the same Pick one screen. Picking, or Try again, takes it out of Mail.
+//
 // The idea can be words, a photo, or both (words that add to the photo, not fight it). A photo is
 // shrunk here, sent once with the request, and never saved or shared: the Mac's artist looks
 // at it, writes what to paint, and drops it (server/generator.py).
@@ -11,11 +15,11 @@
 // The Mac sends finished puzzles, each marked with the pipeline that made it (variant). In
 // the painter test, two are "current" (the artist's rewrite, convert.js) and two "painter"
 // (the words as typed, painter v3), shuffled; each pick records its pipeline and its place.
-import { requestPuzzles, pictureToArt } from './generator.js';
+import { requestPuzzles, pictureToArt, removeMail } from './generator.js';
 import { online, ServerError, STATUS } from './account.js';
 
 // deps: { $, show(markup, then), esc, thumbnail, track,
-//         keep(puzzle) → saved?, play(puzzle), freePlay(), signIn(note, then) }
+//         keep(puzzle) → saved?, play(puzzle), freePlay(), signIn(note, then), mailChanged() }
 // start({ send }): from the chat, `send(puzzle)` sends a puzzle there, and the finished
 // pop-up offers Send to chat first.
 export function createMaker(deps) {
@@ -112,19 +116,16 @@ export function createMaker(deps) {
         else if (job.status === 'writing') status(photo && !idea ? 'Looking at your photo…' : 'Thinking about your idea…');
         else if (job.status === 'painting') status(`Painting “${job.subject}” — ${job.painted} of ${job.total}…`);
         else if (job.status === 'drawing') status(`Claude is drawing “${job.subject}”. This can take a minute or two…`);
-      }, photo, quality);
+      }, { photo, quality, forChat: Boolean(send), onStart: deps.mailChanged });
+      deps.mailChanged();
       status('Cutting the jewels…');
       const candidates = job.candidates || job.images.map(image => ({ variant: 'current', image }));  // images: an older server
-      const variants = candidates.map(c => c.variant);
-      // Words alone name the puzzle; with a photo, the Mac names it from what the artist saw
-      // (words that go with a photo, like "with a birthday candle", make a poor title).
-      const name = idea && !photo ? title(idea) : null;
-      const choices = await Promise.all(candidates.map(c => c.art ? { ...c.art, ...(name && { title: name }) } : pictureToArt(c.image, { title: name || 'Your photo' })));
-      deps.track('llm_generate', { ok: true, quality, prompt: idea, photo: Boolean(photo), subject: job.subject, agent: job.agent, images: candidates.length, seconds: job.seconds, ms: Date.now() - started });
-      if (mine !== run) return;
-      if (choices.length === 1) made(idea, { ...choices[0], id: `custom-${Date.now().toString(36)}` }, variants[0], photo);
-      else pick(idea, choices, variants, photo);
+      const choices = await choicesOf(candidates, idea, photo);
+      deps.track('llm_generate', { ok: true, quality, prompt: idea, photo: Boolean(photo), subject: job.subject, agent: job.agent, images: choices.length, seconds: job.seconds, ms: Date.now() - started });
+      if (mine !== run) return;  // the pop-up was closed: it waits in Mail
+      show_(idea, choices, candidates.map(c => c.variant), photo, job.id);
     } catch (error) {
+      deps.mailChanged();
       deps.track('llm_generate', { ok: false, quality, prompt: idea, photo: Boolean(photo), error: error.message, status: error.status, ms: Date.now() - started });
       if (mine !== run) return;
       if (error instanceof ServerError && error.status === STATUS.UNAUTHORIZED) return deps.signIn('Please sign in again.', () => ask(idea, photo));
@@ -133,9 +134,35 @@ export function createMaker(deps) {
     }
   }
 
+  // Words alone name the puzzle; with a photo, the Mac names it from what the artist saw
+  // (words that go with a photo, like "with a birthday candle", make a poor title).
+  function choicesOf(candidates, idea, photo) {
+    const name = idea && !photo ? title(idea) : null;
+    return Promise.all(candidates.map(c => c.art ? { ...c.art, ...(name && { title: name }) } : pictureToArt(c.image, { title: name || 'Your photo' })));
+  }
+  // One picture (Premium) goes straight to Your new puzzle; four (Fast) to Pick one.
+  function show_(idea, choices, variants, photo, jobId) {
+    if (choices.length === 1) made(idea, { ...choices[0], id: `custom-${Date.now().toString(36)}` }, variants[0], photo, jobId);
+    else pick(idea, choices, variants, photo, jobId);
+  }
+
+  // A finished job from Mail: { id, prompt, photo, chat, candidates }. The photo itself isn't
+  // kept, so photo is just true here: no picture to show, and Try again starts without it.
+  // sendTo: for a job started from the chat, how to send the picked puzzle there.
+  async function openMail(job, sendTo) {
+    send = job.chat ? sendTo : null;
+    run++;
+    show_(job.prompt, await choicesOf(job.candidates, job.prompt, job.photo), job.candidates.map(c => c.variant), job.photo, job.id);
+  }
+  // Picked from, or asked again: it leaves Mail.
+  function done(jobId) {
+    if (!jobId) return;
+    removeMail(jobId).catch(() => {}).finally(deps.mailChanged);
+  }
+
   // Four versions (Fast); Try again goes back to the first pop-up with the same words and photo.
-  function pick(idea, choices, variants, photo) {
-    const asked = `${photo ? `<img class="photo-asked" src="${photo}" alt="Your photo">` : ''}${idea ? `<p>${esc(idea)}</p>` : ''}`;
+  function pick(idea, choices, variants, photo, jobId) {
+    const asked = `${typeof photo === 'string' ? `<img class="photo-asked" src="${photo}" alt="Your photo">` : ''}${idea ? `<p>${esc(idea)}</p>` : ''}`;
     show(`<p class="eyebrow">CREATE PUZZLE</p><h2>Pick one</h2>${asked}<div class="candidates" id="candidates"></div><button class="home-button" id="again">Try again</button>`, () => { run++; });
     choices.forEach((choice, n) => {
       const button = document.createElement('button');
@@ -143,25 +170,26 @@ export function createMaker(deps) {
       button.innerHTML = `<img alt="" src="${thumbnail(choice, n)}"><span>${choice.colors.length} colors</span>`;
       button.onclick = () => {
         deps.track('llm_pick', { prompt: idea, option: n + 1, colors: choice.colors.length, variant: variants[n], shown: variants.join(',') });
-        made(idea, { ...choice, id: `custom-${Date.now().toString(36)}` }, variants[n], photo);
+        made(idea, { ...choice, id: `custom-${Date.now().toString(36)}` }, variants[n], photo, jobId);
       };
       $('candidates').append(button);
     });
-    $('again').onclick = () => again(idea, photo);
+    $('again').onclick = () => again(idea, photo, jobId);
   }
   const thumbnail = (choice, n) => deps.thumbnail({ ...choice, id: `choice-${Date.now()}-${n}` }, 4);
-  function again(idea, photo) { ask(idea, photo); }
+  function again(idea, photo, jobId) { done(jobId); ask(idea, typeof photo === 'string' ? photo : null); }
 
   // The picked version isn't saved until the player decides; closing the pop-up keeps it.
   // Made from a photo, its title (the Mac's) is a box to rename it in; words are already its title.
-  function made(idea, puzzle, variant, photo) {
+  function made(idea, puzzle, variant, photo, jobId) {
+    done(jobId);  // from here it's kept (closing keeps it in Free play), so it leaves Mail
     let decided = false;
     const keep = () => { decided = true; if (deps.keep(puzzle)) return true; $('madeNote').textContent = 'This browser could not save the puzzle.'; decided = false; return false; };
     const sendButton = send ? '<button class="primary" id="sendMade">Send to chat</button>' : '';
     const heading = photo
       ? `<label class="made-title"><span>Title</span><input id="madeTitle" maxlength="60" autocomplete="off" enterkeyhint="done" value="${esc(puzzle.title)}"></label>`
       : `<h2>${esc(puzzle.title)}</h2>`;
-    show(`<p class="eyebrow">YOUR NEW PUZZLE</p>${heading}<img src="${deps.thumbnail(puzzle, 8)}" alt="Your new puzzle">${sendButton}<button class="${send ? 'home-button' : 'primary'}" id="playMade">Play now</button><button class="home-button" id="keepMade">Save to Free play</button><button class="home-button" id="againMade">Try again</button><p id="madeNote" role="status"></p>`,
+    show(`<p class="eyebrow">YOUR NEW PUZZLE</p>${heading}<img class="made-picture" src="${deps.thumbnail(puzzle, 8)}" alt="Your new puzzle">${sendButton}<button class="${send ? 'home-button' : 'primary'}" id="playMade">Play now</button><button class="home-button" id="keepMade">Save to Free play</button><button class="home-button" id="againMade">Try again</button><p id="madeNote" role="status"></p>`,
       () => { if (!decided) deps.keep(puzzle); });
     if (photo) {
       const given = puzzle.title;  // an emptied box keeps the Mac's title
@@ -175,5 +203,5 @@ export function createMaker(deps) {
     $('againMade').onclick = () => { decided = true; deps.track('made_puzzle', { choice: 'again', variant }); again(idea, photo); };
   }
 
-  return { start };
+  return { start, openMail };
 }
