@@ -558,6 +558,13 @@ class PrefsTest(Harness):
             self.assertEqual(self.call("PUT", "/api/prefs", bad, token=self.bob)[0], 400, bad)
         self.assertEqual(self.call("PUT", "/api/prefs", {"bonus_seen": []}, token="")[0], 401)
 
+    def test_a_one_time_note_is_remembered_as_seen_for_the_account(self):
+        self.assertNotIn("notes_seen", self.call("GET", "/api/me", token=self.bob)[1]["prefs"])
+        self.assertEqual(self.call("PUT", "/api/prefs", {"notes_seen": ["mail"]}, token=self.bob)[0], 200)
+        self.assertEqual(self.call("PUT", "/api/prefs", {"notes_seen": ["mail"]}, token=self.bob)[1]["notes_seen"], ["mail"], "seen once is enough")
+        self.assertEqual(self.call("GET", "/api/me", token=self.bob)[1]["prefs"]["notes_seen"], ["mail"])
+        self.assertNotIn("notes_seen", self.call("GET", "/api/me", token=self.billy)[1]["prefs"], "only bob's")
+
 
 class FakeModel:
     """Stands in for Z-Image: a red ball on white, and a note of every prompt."""

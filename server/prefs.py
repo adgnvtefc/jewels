@@ -3,6 +3,8 @@ browser instead of living in one. Only the keys below exist; each says how a cha
 
   bonus_seen   the bonus puzzles this account has seen in Free play (a list of puzzle ids).
                It only grows: a change adds ids, so two browsers can never undo each other.
+  notes_seen   one-time notes about changes this account has seen (a list of note names, such
+               as "mail"), so each shows once, on whichever phone opens first. Only grows too.
 
 Text-notification settings are separate (chat.py, notify_settings).
 """
@@ -23,7 +25,7 @@ def _seen(old, new):
     return merged[-MAX_SEEN:]
 
 
-KEYS = {"bonus_seen": _seen}  # key -> merge(old value, change) -> new value, or None if the change is bad
+KEYS = {"bonus_seen": _seen, "notes_seen": _seen}  # key -> merge(old value, change) -> new value, or None if the change is bad
 
 
 def get(db: Database, account_id: int) -> dict:

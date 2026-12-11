@@ -12,7 +12,7 @@ APP = Path(os.environ.get("HOTEL_APP_ROOT", "."))
 
 PLAYER, FRIEND = "billy", "bob"
 ACCOUNT = {"name": PLAYER, "token": "test-token", "friends": [FRIEND], "id": 1}
-ME = {"id": 1, "name": PLAYER, "friends": [FRIEND], "unread": {}, "prefs": {}}
+ME = {"id": 1, "name": PLAYER, "friends": [FRIEND], "unread": {}, "prefs": {"notes_seen": ["mail"]}}  # one-time notes already seen
 NO_MESSAGES = {"messages": [], "puzzles": {}, "unread": {}, "start": True}
 NO_CHANGES = {"rev": 0, "saves": [], "library": []}
 CORS = {"Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "*", "Access-Control-Allow-Methods": "*"}

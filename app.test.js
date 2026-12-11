@@ -336,7 +336,7 @@ test('signed in, the Bonus tab\'s dot follows the account, not the browser', asy
   assert.equal(t.elements.bonusDot.hidden, false);
   t.elements.bonusTab.onclick();
   await tick();
-  assert.deepEqual(t.calls.find(c => c.path === '/api/prefs').body, { bonus_seen: ['bonus-1', 'bonus-2'] }, 'saved with the account');
+  assert.deepEqual(t.calls.find(c => c.path === '/api/prefs' && c.body.bonus_seen).body, { bonus_seen: ['bonus-1', 'bonus-2'] }, 'saved with the account');
   assert.equal(t.store['little-jewel:bonus-seen'], undefined, 'not in this browser');
   assert.equal(t.elements.bonusDot.hidden, true);
 });

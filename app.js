@@ -1,5 +1,5 @@
 import { builtInPuzzles, customPuzzles, addCustom, removeCustom, progress, thumbnail, readSave, snapshot, mergeSaves, storeSnapshot, packSaves, unpackSaves, useProfile, withProfile, syncMeta } from './library.js';
-import { currentAccount, online, friendName, displayName, takeOldPassword, whenSignedOut, refreshAccount } from './account.js';
+import { currentAccount, online, friendName, displayName, takeOldPassword, whenSignedOut, refreshAccount, accountPrefs, updatePrefs } from './account.js';
 import { createMaker } from './create.js';
 import { createGauntlet } from './gauntlet.js';
 import { syncAccount } from './sync.js';
@@ -273,7 +273,21 @@ try { for (let i = localStorage.length - 1; i >= 0; i--) { const key = localStor
 // The account as the server knows it (id, friends, settings), on every load and sign-in.
 async function refreshAccountState() {
   try { await refreshAccount(); await freePlay.adoptBrowserSeen(); } catch { return; }
-  if (!$('home').hidden && !$('modal').open) goHome();
+  if (!$('home').hidden && !$('modal').open) { goHome(); showNote(); }
+}
+
+// One-time notes about changes, each shown once per account (server/prefs.py notes_seen), on the
+// start screen once the account is fresh from the server. Marked seen as soon as it shows.
+const NOTES = {
+  mail: 'Hi!! I made some changes to puzzle generation. You can now exit the creation screen as soon as you click generate. Results show up in the mailbox. You can have up to 5 generations running at a time. Enjoy :)',
+};
+function showNote() {
+  const seen = accountPrefs().notes_seen || [];
+  const name = Object.keys(NOTES).find(key => !seen.includes(key));
+  if (!online() || !name) return;
+  show(`<p>${esc(NOTES[name])}</p><button class="primary" id="noteOk">OK</button>`);
+  $('noteOk').onclick = () => $('modal').close();
+  updatePrefs({ notes_seen: [name] }, { notes_seen: [...seen, name] }).catch(() => {});
 }
 
 if (online()) chat.reset();
