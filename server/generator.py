@@ -44,6 +44,12 @@ ROOT = Path(__file__).resolve().parent
 USE_AGENT = os.environ.get("USE_AGENT", "1") != "0"
 ARTIST = ROOT / "agents" / "artist.md"
 PHOTO_ARTIST = ROOT / "agents" / "photo-artist.md"
+# Premium: Claude draws the puzzle itself, as text, through orchestra (the words leave this Mac).
+CLAUDE_ARTIST = ROOT / "agents" / "claude-artist.md"
+CLAUDE_ATTEMPTS = 2  # once more if the first drawing can't be read
+ART_SIDE = 32
+MOST_COLORS = 16
+ROW_SLACK = 2  # a row this many letters short or long is fixed (Claude miscounts now and then)
 ARTIST_MAX_TOKENS = 2048  # the reply is one short line; the rest is for the model's thinking
 PHOTO_SIDE = 768  # a photo's longer side as the artist sees it
 MAX_PHOTO_BYTES = 2 * 1024 * 1024
@@ -236,6 +242,59 @@ def wording(pipeline: str, idea: str, account: str, tag: str, photo: str | None 
     words = soup()
     subject, agent = artist(" ".join(words), tag, account)
     return {"subject": subject, "agent": agent, "words": words, "title": title_for(", ".join(words), 80)}
+
+
+# ---- premium: Claude draws the puzzle ----
+
+def read_drawing(text: str) -> dict | None:
+    """Puzzle art from Claude's reply ({title, colors, rows}), or None if it can't be read. A row
+    a letter or two off is padded with its last pixel or cut; colours no pixel uses are dropped."""
+    found = re.search(r"\{.*\}", text or "", re.S)
+    try:
+        drawing = json.loads(found.group(0)) if found else None
+    except ValueError:
+        return None
+    if not isinstance(drawing, dict):
+        return None
+    colors, rows = drawing.get("colors"), drawing.get("rows")
+    if not isinstance(colors, list) or not isinstance(rows, list) or len(rows) != ART_SIDE:
+        return None
+    if not all(isinstance(c, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", c) for c in colors) or len(colors) > MOST_COLORS:
+        return None
+    pixels = []
+    for row in rows:
+        if not isinstance(row, str) or not row or abs(len(row) - ART_SIDE) > ROW_SLACK:
+            return None
+        row = (row + row[-1] * ART_SIDE)[:ART_SIDE]
+        indexes = [ord(c) - ord("a") for c in row]
+        if any(not 0 <= i < len(colors) for i in indexes):
+            return None
+        pixels += indexes
+    used = sorted(set(pixels))
+    if len(used) <= 1:
+        return None
+    renumber = {old: new for new, old in enumerate(used)}
+    title = drawing.get("title") if isinstance(drawing.get("title"), str) else ""
+    return {"id": "custom", "title": title_for(title.strip() or "Premium"), "width": ART_SIDE, "height": ART_SIDE,
+            "colors": [colors[i].lower() for i in used], "pixels": [renumber[i] for i in pixels]}
+
+
+def claude_art(idea: str, tag: str, account: str) -> dict | None:
+    """Premium: Claude draws the idea as puzzle art, through orchestra; None if it couldn't."""
+    settings, prompt = read_artist(CLAUDE_ARTIST)
+    for _ in range(CLAUDE_ATTEMPTS):
+        try:
+            from orchestra import chat as model_chat
+
+            reply = model_chat(app="jewels", model=settings["model"], metadata={"job": tag, "account": account, "premium": True},
+                               messages=[{"role": "system", "content": prompt}, {"role": "user", "content": idea}])
+        except Exception:
+            traceback.print_exc()
+            continue
+        if art := read_drawing(reply.content):
+            return art
+        print(f"{tag}: Claude's drawing couldn't be read", flush=True)
+    return None
 
 
 # ---- puzzle ----

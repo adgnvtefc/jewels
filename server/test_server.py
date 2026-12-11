@@ -10,7 +10,9 @@ import random
 import os
 import tempfile
 import subprocess
+import sys
 import threading
+import time
 import uuid
 import unittest
 import urllib.error
@@ -833,6 +835,93 @@ class JobTest(Harness):
         self.assertEqual(server.jobs[body["id"]]["kind"], "gauntlet")
         queued.assert_called_once_with(body["id"])
         del server.jobs[body["id"]]
+
+
+def drawing(rows=None, colors=("#ffffff", "#222222", "#dd3333", "#00ff00"), title="A red ball"):
+    """A reply as Claude sends it: a red ball with a dark outline on white (green is never used)."""
+    if rows is None:
+        rows = []
+        for y in range(32):
+            row = ""
+            for x in range(32):
+                d = (x - 15.5) ** 2 + (y - 15.5) ** 2
+                row += "c" if d < 100 else "b" if d < 144 else "a"
+            rows.append(row)
+    return "Here it is:\n" + json.dumps({"title": title, "colors": list(colors), "rows": rows})
+
+
+class PremiumTest(Harness):
+    """Premium: Claude draws one puzzle from the words, through orchestra (faked here: no real call)."""
+
+    def test_a_drawing_becomes_puzzle_art_without_the_colours_it_never_uses(self):
+        art = generator.read_drawing(drawing())
+        self.assertTrue(valid(art))
+        self.assertEqual(art["colors"], ["#ffffff", "#222222", "#dd3333"], "unused green dropped")
+        self.assertEqual(art["title"], "A red ball")
+        self.assertEqual(len(art["pixels"]), 32 * 32)
+
+    def test_a_row_a_letter_or_two_off_is_fixed_and_anything_worse_is_refused(self):
+        rows = json.loads(drawing().split("\n", 1)[1])["rows"]
+        short, long = list(rows), list(rows)
+        short[3], long[4] = rows[3][:-1], rows[4] + "aa"
+        self.assertTrue(valid(generator.read_drawing(drawing(short))))
+        self.assertTrue(valid(generator.read_drawing(drawing(long))))
+        broken = list(rows)
+        broken[5] = rows[5][:20]
+        for reply in (drawing(broken), drawing(rows[:31]), drawing([r.replace("c", "z") for r in rows]),
+                      drawing(["a" * 32] * 32), drawing(colors=("red", "#222222", "#dd3333")), "Sorry, I can't.", '{"rows": ['):
+            self.assertIsNone(generator.read_drawing(reply), reply[:60])
+
+    def test_claude_is_asked_through_orchestra_and_asked_again_once_if_its_drawing_cant_be_read(self):
+        calls, replies = [], ["no picture here", drawing()]
+        def chat(**kwargs):
+            calls.append(kwargs)
+            return mock.Mock(content=replies.pop(0))
+        with mock.patch.dict(sys.modules, {"orchestra": mock.Mock(chat=chat)}):
+            art = generator.claude_art("a red ball", "job1", "bob")
+        self.assertTrue(valid(art))
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(calls[0]["model"], "claude:opus")
+        self.assertEqual(calls[0]["app"], "jewels")
+        self.assertEqual(calls[0]["messages"][1], {"role": "user", "content": "a red ball"})
+        self.assertNotIn("temperature", calls[0], "Claude through orchestra takes no temperature")
+        self.assertNotIn("max_tokens", calls[0])
+        with mock.patch.dict(sys.modules, {"orchestra": mock.Mock(chat=lambda **_: mock.Mock(content="no"))}):
+            self.assertIsNone(generator.claude_art("a red ball", "job2", "bob"), "two tries, then gives up")
+
+    def wait(self, job_id):
+        for _ in range(100):
+            job = self.call("GET", f"/api/jobs/{job_id}", token=self.bob)[1]
+            if job["status"] in ("done", "error"):
+                return job
+            time.sleep(0.05)
+        self.fail("the premium job never finished")
+
+    def test_a_premium_job_draws_one_puzzle_without_the_picture_model_or_its_queue(self):
+        art = generator.read_drawing(drawing())
+        with mock.patch.object(generator, "claude_art", return_value=art) as draw, mock.patch.object(server.waiting, "put") as queued:
+            status, body = self.call("POST", "/api/jobs", {"prompt": "a red ball", "quality": "premium"}, token=self.bob)
+            self.assertEqual(status, 202, "no picture model in tests, and Premium doesn't need it")
+            job = self.wait(body["id"])
+        queued.assert_not_called()
+        draw.assert_called_once_with("a red ball", body["id"], "bob")
+        self.assertEqual(job["status"], "done")
+        self.assertEqual(job["total"], 1)
+        self.assertEqual(job["candidates"], [{"variant": "claude", "art": art}])
+
+    def test_a_premium_job_that_claude_cannot_draw_fails_with_a_way_out(self):
+        with mock.patch.object(generator, "claude_art", return_value=None):
+            body = self.call("POST", "/api/jobs", {"prompt": "a red ball", "quality": "premium"}, token=self.bob)[1]
+            job = self.wait(body["id"])
+        self.assertEqual(job["status"], "error")
+        self.assertIn("use Fast", job["error"])
+
+    def test_premium_takes_words_only(self):
+        status, body = self.call("POST", "/api/jobs", {"prompt": "", "photo": photo_url(), "quality": "premium"}, token=self.bob)
+        self.assertEqual(status, 400)
+        self.assertIn("words only", body["error"])
+        self.assertEqual(self.call("POST", "/api/jobs", {"prompt": "a red ball", "photo": photo_url(), "quality": "premium"}, token=self.bob)[0], 400)
+        self.assertEqual(self.call("POST", "/api/jobs", {"prompt": "a red ball"}, token=self.bob)[0], 503, "Fast still needs the picture model")
 
 
 class ReadyGauntletTest(Harness):

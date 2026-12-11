@@ -16,7 +16,7 @@ everything but signing in and the health check needs `Authorization: Bearer <tok
     POST   /api/messages/read {friend, up_to}            -> {unread}
     GET    /api/notifications                            -> {messages, puzzles, finished}: which kinds get texts
     PUT    /api/notifications {messages?, puzzles?, finished?}  -> all three (true or false)
-    POST   /api/jobs      {prompt, photo?}               -> 202 {id}
+    POST   /api/jobs      {prompt, photo?, quality?}     -> 202 {id}; quality "premium": Claude draws one, from words only
     POST   /api/gauntlet                                 -> 202 {id}: five word-soup puzzles (a ready one at once, if made ahead)
     GET    /api/jobs/<id>                                -> status, then candidates (create) or puzzles (gauntlet), as puzzle art
     GET    /health                                       -> 200 "ok" when puzzles can be made (the picture
@@ -131,6 +131,24 @@ def worker() -> None:
             update(job_id, status="error", error=str(error)[:200])
 
 
+def run_premium(job_id: str) -> None:
+    """Premium: Claude draws one puzzle from the words, on its own thread, so it never holds up
+    the picture model. The words go to Anthropic (through orchestra); there is never a photo."""
+    started, job = time.time(), jobs[job_id]
+    update(job_id, status="drawing", subject=job["prompt"])
+    try:
+        art = generator.claude_art(job["prompt"], job_id, job["account"])
+    except Exception:
+        traceback.print_exc()
+        art = None
+    if not art:
+        update(job_id, status="error", error="Claude couldn’t draw that. Try again, or use Fast.")
+        print(f"job {job_id} ({job['account']}): premium failed in {time.time() - started:.1f}s", flush=True)
+        return
+    update(job_id, status="done", seconds=round(time.time() - started, 1), candidates=[{"variant": "claude", "art": art}])
+    print(f"job {job_id} ({job['account']}): premium {job['prompt']!r} in {time.time() - started:.1f}s", flush=True)
+
+
 def run_create(job_id: str, maker) -> None:
     """Create puzzle: four candidates, from the pipelines create_plan picks: from words, all
     "current" (or in the painter test two of each, shuffled); from a photo, the photo-guided
@@ -227,7 +245,7 @@ def ready_puzzles(puzzles: list[dict]) -> list[dict]:
 
 def public_view(job: dict) -> dict:
     view = {k: job.get(k) for k in ("id", "status", "subject", "agent", "painted", "error", "seconds", "ready")}
-    view["total"] = GAUNTLET_SIZE if job.get("kind") == "gauntlet" else generator.CANDIDATES
+    view["total"] = GAUNTLET_SIZE if job.get("kind") == "gauntlet" else 1 if job.get("quality") == "premium" else generator.CANDIDATES
     if job["status"] == "queued":
         with lock:
             ahead = [j for j in jobs.values() if j["status"] in ("queued", "writing", "painting") and j["created"] < job["created"]]
@@ -378,18 +396,24 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(400, {"error": "That photo couldn't be read. Try another one."})
         if not prompt and not photo:
             return self.send(400, {"error": "Describe what you'd like to make, or add a photo."})
-        if model_state["status"] in ("error", "off"):
+        premium = kind == "create" and data.get("quality") == "premium"
+        if premium and photo:
+            return self.send(400, {"error": "Premium draws from words only. Remove the photo to use it."})
+        if not premium and model_state["status"] in ("error", "off"):
             return self.send(503, {"error": "The picture model isn't available."})
         with lock:
-            if sum(j["status"] in ("queued", "writing", "painting") for j in jobs.values()) >= MAX_WAITING:
+            if sum(j["status"] in ("queued", "writing", "painting", "drawing") for j in jobs.values()) >= MAX_WAITING:
                 return self.send(429, {"error": "Busy right now. Try again in a minute."})
             job_id = uuid.uuid4().hex
             jobs[job_id] = {"id": job_id, "kind": kind, "prompt": prompt, "account": me["name"], "status": "queued", "painted": 0, "created": time.time(),
-                            **({"photo": photo} if photo else {})}
+                            **({"photo": photo} if photo else {}), **({"quality": "premium"} if premium else {})}
             for old in sorted(jobs.values(), key=lambda j: j["created"])[:-KEEP_JOBS]:
                 if old["status"] in ("done", "error"):
                     del jobs[old["id"]]
-        waiting.put(job_id)
+        if premium:
+            threading.Thread(target=run_premium, args=(job_id,), daemon=True).start()
+        else:
+            waiting.put(job_id)
         self.send(202, {"id": job_id})
 
     def do_PUT(self) -> None:
