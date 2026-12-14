@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createPuzzle, transfer, select, SHELF_SIZE } from './game.js';
-import { snapshot, mergeSaves, storeSnapshot, removeCustom, addCustom, packSaves, unpackSaves, saveKey, progress } from './library.js';
+import { snapshot, mergeSaves, storeSnapshot, removeCustom, addCustom, packSaves, unpackSaves, saveKey, progress, useProfile, writeSave, syncMeta } from './library.js';
 
 // A Map-backed localStorage, as a browser exposes it.
 const fakeStorage = () => {
@@ -54,4 +54,35 @@ test('saves pack into link-safe text and unpack unchanged', async () => {
   assert.match(text, /^[zj][A-Za-z0-9_-]+$/);
   assert.deepEqual(await unpackSaves(text), snap);
   await assert.rejects(unpackSaves('zNOT-A-SAVE'));
+});
+
+test('a save the server turned down is sent again the next time the game opens', async () => {
+  globalThis.location ??= new URL('https://example.test/');  // account.js reads it on load
+  const { syncAccount, resendUnaccepted } = await import('./sync.js');
+  globalThis.localStorage = fakeStorage();
+  localStorage.setItem('little-jewel:account', JSON.stringify({ name: 'billy', token: 't' }));
+  useProfile('billy');
+  writeSave(art.id, solved);
+  let knows = false;
+  const sent = [];
+  globalThis.fetch = async (url, { body } = {}) => {
+    let reply = { rev: 1, saves: [], library: [] };
+    if (body) {
+      sent.push(...JSON.parse(body).saves.map(s => s.puzzle));
+      reply = knows ? { rev: 2, results: { [art.id]: { rev: 2 } }, rejected: [] } : { rev: 1, results: {}, rejected: [art.id] };
+    }
+    return new Response(JSON.stringify(reply), { status: 200 });
+  };
+  try {
+    await syncAccount();  // the server doesn't know the puzzle yet
+    await syncAccount();  // so it isn't sent again during this visit
+    assert.deepEqual(sent, [art.id]);
+    knows = true;
+    resendUnaccepted();   // the game opens again
+    await syncAccount();
+    assert.deepEqual(sent, [art.id, art.id]);
+    assert.equal(syncMeta().revs[art.id], 2);
+    resendUnaccepted();   // once taken, it stays put
+    assert.deepEqual(syncMeta().dirty, []);
+  } finally { useProfile(null); delete globalThis.fetch; }
 });

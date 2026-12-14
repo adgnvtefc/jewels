@@ -5,7 +5,7 @@
 // and the winner comes back here. Copies that changed here are never overwritten by
 // a download; they go up, and the server decides.
 import { api, STATUS } from './account.js';
-import { syncMeta, setSyncMeta, readSave, writeSave, customPuzzles, storeCustom, removeCustom } from './library.js';
+import { syncMeta, setSyncMeta, readSave, writeSave, customPuzzles, storeCustom, removeCustom, snapshot } from './library.js';
 
 const withoutFrom = ({ from, ...art }) => art;
 
@@ -88,6 +88,17 @@ async function pushSaves() {
   }
   setSyncMeta(meta);
   return replaced;
+}
+
+// Saves here that the server never took. It turns a save down when it doesn't know the
+// puzzle yet (a new level reaching the site before the server restarts), and the save is
+// then no longer sent. Called once each time the game opens, so those go up again.
+export function resendUnaccepted() {
+  const meta = syncMeta();
+  const waiting = Object.keys(snapshot().saves).filter(id => !(id in meta.revs) && !meta.dirty.includes(id));
+  if (!waiting.length) return;
+  meta.dirty = [...meta.dirty, ...waiting];
+  setSyncMeta(meta);
 }
 
 // Anything here the server hasn't got yet?

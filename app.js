@@ -2,7 +2,7 @@ import { builtInPuzzles, customPuzzles, addCustom, removeCustom, progress, thumb
 import { currentAccount, online, friendName, displayName, takeOldPassword, whenSignedOut, refreshAccount, accountPrefs, updatePrefs } from './account.js';
 import { createMaker } from './create.js';
 import { createGauntlet } from './gauntlet.js';
-import { syncAccount } from './sync.js';
+import { syncAccount, resendUnaccepted } from './sync.js';
 import { createChat } from './chat.js';
 import { createDialog, esc } from './dialog.js';
 import { createSettings } from './settings.js';
@@ -290,7 +290,7 @@ function showNote() {
   updatePrefs({ notes_seen: [name] }, { notes_seen: [...seen, name] }).catch(() => {});
 }
 
-if (online()) chat.reset();
+if (online()) { chat.reset(); resendUnaccepted(); }
 goHome();
 syncNow();
 refreshAccountState();
