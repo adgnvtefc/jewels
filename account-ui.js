@@ -7,7 +7,7 @@ import { unsent } from './sync.js';
 import { esc } from './dialog.js';
 
 // deps: { $, show, ask, track, syncNow() → Promise, refresh() → Promise (the account from the server),
-//         chat: { reset, stop }, home(), settings(), shipped() → built-in puzzles }
+//         chat: { reset, stop }, home(), settings(), stats(), shipped() → built-in puzzles }
 export function createAccountUI(deps) {
   const { $, show } = deps;
 
@@ -73,6 +73,7 @@ export function createAccountUI(deps) {
   }
   showMenu(false);
   $('openSettings').onclick = () => { showMenu(false); deps.settings(); };
+  $('openStats').onclick = () => { showMenu(false); deps.stats(); };
   $('signOutHere').onclick = () => signOutFlow(false);
   $('signOutAll').onclick = () => signOutFlow(true);
   // A tap anywhere else, or Escape, closes the menu.

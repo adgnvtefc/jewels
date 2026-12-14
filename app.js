@@ -6,6 +6,7 @@ import { syncAccount, resendUnaccepted } from './sync.js';
 import { createChat } from './chat.js';
 import { createDialog, esc } from './dialog.js';
 import { createSettings } from './settings.js';
+import { createStats } from './stats.js';
 import { createFreePlay } from './freeplay.js';
 import { createGallery } from './gallery.js';
 import { createMail } from './mail.js';
@@ -107,7 +108,7 @@ document.addEventListener?.('visibilitychange', () => { if (document.visibilityS
 
 // The screens: the start screen (home), the board (game), the chat, Free play, the gallery and
 // settings. Reloading always starts at home.
-const SCREENS = ['home', 'game', 'chat', 'freePlayScreen', 'galleryScreen', 'settings'];
+const SCREENS = ['home', 'game', 'chat', 'freePlayScreen', 'galleryScreen', 'settings', 'statsScreen'];
 function showScreen(name) {
   for (const id of SCREENS) $(id).hidden = id !== name;
   if (name !== 'home') accountUI.closeMenu();
@@ -181,7 +182,7 @@ const gallery = createGallery({ $, show, showScreen, home: () => goHome(), track
 $('gallery').onclick = () => gallery.open();
 
 // Signing in and out (account-ui.js).
-const accountUI = createAccountUI({ $, show, ask, track, syncNow, refresh: () => refreshAccountState(), chat: { reset: () => chat.reset(), stop: () => chat.stop() }, home: () => goHome(), settings: () => settings.open(), shipped });
+const accountUI = createAccountUI({ $, show, ask, track, syncNow, refresh: () => refreshAccountState(), chat: { reset: () => chat.reset(), stop: () => chat.stop() }, home: () => goHome(), settings: () => settings.open(), stats: () => stats.open(), shipped });
 const signInPrompt = options => accountUI.signIn(options);
 $('accountButton').onclick = () => accountUI.menu();
 
@@ -197,6 +198,9 @@ $('chatBack').onclick = goHome;
 
 // Settings, on their own screen, from the name menu (settings.js).
 const settings = createSettings({ $, track, showScreen, home: () => goHome() });
+// Stats, on their own screen, from the name menu too (stats.js).
+const stats = createStats({ $, esc, showScreen, home: () => goHome(), thumbnail, picture: puzzle => gallery.picture(puzzle),
+  data: () => ({ levels: builtIns, freePlay: [...customPuzzles(), ...bonus], made: customPuzzles().filter(art => !art.from), readSave, progress }) });
 // A puzzle tapped in the chat opens; one removed from Free play comes back first.
 function openFromChat(puzzle, maker) {
   let known = library().find(a => a.id === puzzle.id);

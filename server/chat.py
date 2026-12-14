@@ -126,6 +126,13 @@ def _arts(db: Database, ids) -> dict[str, dict]:
     return {row["id"]: json.loads(row["art"]) for row in rows}
 
 
+def puzzle_counts(db: Database, account_id: int) -> dict[str, int]:
+    """Puzzles this account has sent in chat, and puzzles sent to it, for the Stats screen."""
+    row = db.one("SELECT sum(from_id = ?) AS sent, sum(to_id = ?) AS received FROM messages WHERE kind = 'puzzle'",
+                 (account_id, account_id))
+    return {"sent": row["sent"] or 0, "received": row["received"] or 0}
+
+
 def unread(db: Database, account_id: int) -> int:
     row = db.one("SELECT count(*) FROM messages m LEFT JOIN chat_reads r ON r.account_id = m.to_id AND r.friend_id = m.from_id "
                  "WHERE m.to_id = ? AND m.id > coalesce(r.last_read_id, 0)", (account_id,))

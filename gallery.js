@@ -70,5 +70,5 @@ export function createGallery(deps) {
     };
   }
 
-  return { open };
+  return { open, picture };
 }

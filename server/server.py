@@ -16,6 +16,7 @@ everything but signing in and the health check needs `Authorization: Bearer <tok
     POST   /api/messages/read {friend, up_to}            -> {unread}
     GET    /api/notifications                            -> {messages, puzzles, finished}: which kinds get texts
     PUT    /api/notifications {messages?, puzzles?, finished?}  -> all three (true or false)
+    GET    /api/stats                                    -> {sent, received}: puzzles sent and received in chat
     POST   /api/jobs      {prompt, photo?, quality?, for_chat?} -> 202 {id}; quality "premium": Claude draws one, from words
                                                      only. A Create job waits in the player's Mail; 409 when it's full
     GET    /api/mail                                     -> {mail: [{id, prompt, photo, chat, ready}], limit}
@@ -334,7 +335,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200 if ready else 503, "ok" if ready else f"picture model {model_state['status']}")
         match = re.fullmatch(r"/api/jobs/([0-9a-f]{32})", path)
         letter = re.fullmatch(r"/api/mail/([0-9a-f]{32})", path)
-        if path not in ("/api/me", "/api/saves", "/api/messages", "/api/notifications", "/api/mail") and not match and not letter:
+        if path not in ("/api/me", "/api/saves", "/api/messages", "/api/notifications", "/api/mail", "/api/stats") and not match and not letter:
             return self.send(404, {"error": "Not found."})
         if not (me := self.account()):
             return
@@ -348,6 +349,8 @@ class Handler(BaseHTTPRequestHandler):
                                    "unread": chat.unread(db, me["id"]), "prefs": prefs.get(db, me["id"])})
         if path == "/api/notifications":
             return self.send(200, chat.notify_settings(db, me["id"]))
+        if path == "/api/stats":
+            return self.send(200, chat.puzzle_counts(db, me["id"]))
         try:
             numbers = {k: int(v) for k, v in query.items() if k in ("since", "after", "before")}
         except ValueError:

@@ -194,6 +194,17 @@ class ServerTest(Harness):
         self.assertEqual([(l["puzzle"], l["from"]) for l in library], [("custom-send1", "bob")])
         self.assertEqual(library[0]["art"]["pixels"], made()["pixels"])
 
+    def test_stats_count_puzzles_sent_and_received_in_chat(self):
+        stats = lambda token: self.call("GET", "/api/stats", token=token)[1]
+        billy, bob = stats(self.billy), stats(self.bob)  # other tests here send puzzles too
+        for n in (1, 2):
+            self.call("POST", "/api/puzzles", {"art": made(f"custom-stat{n}")}, token=self.bob)
+            self.call("POST", "/api/messages", {"to": "billy", "puzzle": f"custom-stat{n}", "client_id": f"stat-000000{n}"}, token=self.bob)
+        self.call("POST", "/api/messages", {"to": "bob", "text": "thanks", "client_id": "stat-0000003"}, token=self.billy)
+        self.assertEqual(stats(self.billy), {"sent": billy["sent"], "received": billy["received"] + 2}, "texts don't count")
+        self.assertEqual(stats(self.bob), {"sent": bob["sent"] + 2, "received": bob["received"]})
+        self.assertEqual(self.call("GET", "/api/stats")[0], 401)
+
     def test_only_puzzles_you_made_can_be_sent(self):
         self.call("POST", "/api/puzzles", {"art": made("custom-only1")}, token=self.bob)
         self.call("POST", "/api/messages", {"to": "billy", "puzzle": "custom-only1", "client_id": "only-0000001"}, token=self.bob)

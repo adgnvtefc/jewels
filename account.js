@@ -103,6 +103,7 @@ export const api = {
   me: () => request('/api/me'),
   changes: since => request(`/api/saves?since=${since}`),
   putSaves: saves => request('/api/saves', { method: 'PUT', body: { saves } }),
+  stats: () => request('/api/stats'),
   addPuzzle: art => request('/api/puzzles', { method: 'POST', body: { art } }),
   removePuzzle: id => request(`/api/puzzles/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   messages: (query = '') => request(`/api/messages${query ? `?${query}` : ''}`),
