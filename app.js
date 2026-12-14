@@ -31,18 +31,19 @@ if (location.protocol === 'http:' && location.hostname === SITE) {
   await new Promise(() => {});
 }
 // Levels come in sets, listed in assets/sets.json, each with its own numbers and its own next
-// level: the game's own first (it has to load), then sets like Spider-Man (one that doesn't load
-// is left out). The arrows beside the title page through them on the start screen.
+// level: Places, the game's own (it has to load, and the start screen opens on it), then Spider-Man
+// (one that doesn't load is left out). The arrows beside the title page through them on the start screen.
 let sets;
 try {
   const listed = await (await fetch('./assets/sets.json')).json();
-  sets = (await Promise.all(listed.map(async (set, n) => {
+  sets = (await Promise.all(listed.map(async set => {
     try { return { ...set, puzzles: await builtInPuzzles(set.list) }; }
-    catch (error) { if (n === 0) throw error; return null; }
+    catch (error) { if (set.list === 'puzzles.json') throw error; return null; }
   }))).filter(set => set?.puzzles.length);
 } catch { $('instruction').textContent = 'The artwork could not load. Please refresh.'; throw new Error('Artwork unavailable'); }
 const builtIns = sets.flatMap(set => set.puzzles);  // every level, set by set
-let shownSet = 0;  // the set on the start screen, kept while the page is open
+// The set on the start screen, kept while the page is open: the game's own levels to begin with.
+let shownSet = Math.max(0, sets.findIndex(set => set.list === 'puzzles.json'));
 // A level as { set, n } (its set and its place there), or null for any other puzzle.
 const levelOf = puzzle => { for (const set of sets) { const n = set.puzzles.indexOf(puzzle); if (n >= 0) return { set, n }; } return null; };
 const levelName = ({ set, n }) => `${set.label} ${n + 1}`;
@@ -134,7 +135,7 @@ function showLevels() {
   $('setPrev').disabled = shownSet === 0;
   $('setNext').disabled = shownSet === sets.length - 1;
   // A set may carry a tag, slanted across the title's lower right in the set's own colour.
-  $('setTag').textContent = set.tag ?? ''; $('setTag').hidden = !set.tag; $('setTag').style.color = set.tagColor ?? '';
+  $('setTag').textContent = set.tag ?? ''; $('setTag').hidden = !set.tag; $('setTag').style.color = set.tagColor ?? ''; $('setTag').style.setProperty('--tag-outline', set.tagOutline ?? '');
   // The room is sized for the set with the most rows; this set's boxes fill it as best they can.
   $('levels').style.setProperty('--rows', Math.max(...sets.map(s => Math.ceil(s.puzzles.length / 5))));
   $('levels').style.setProperty('--set-rows', Math.ceil(set.puzzles.length / 5));

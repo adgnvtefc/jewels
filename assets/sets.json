@@ -1,4 +1,5 @@
 [
+ {"name": "places", "label": "Places", "list": "places.json", "tag": "PLACES", "tagColor": "#ffffff", "tagOutline": "#111111"},
  {"name": "levels", "label": "Level", "list": "puzzles.json"},
  {"name": "Spider-Man levels", "label": "Spider-Man", "list": "spider-man.json", "tag": "SPIDER-MAN", "tagColor": "#df1f2d"}
 ]

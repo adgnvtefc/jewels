@@ -19,6 +19,7 @@ def open_settings(page):
 # Each screen, and how to get to it from the start screen.
 SCREENS = {
     "start": lambda page: None,
+    "start, Places levels": lambda page: page.click("#setPrev"),
     "start, Spider-Man levels": lambda page: page.click("#setNext"),
     "game": lambda page: page.click("#startGame"),
     "free play": lambda page: page.click("#freePlay"),

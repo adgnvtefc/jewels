@@ -23,7 +23,7 @@ def finished(art, moves, days_ago, rev):
 
 
 def stats_server():
-    saves = [finished(art, moves, days_ago, n + 1) for n, (art, moves, days_ago) in enumerate(zip(LEVELS, (120, 340, 75), (2, 1, 0)))]
+    saves = [finished(art, moves, days_ago, n + 1) for n, (art, moves, days_ago) in enumerate(zip(LEVELS, (120, 340, 75), (2, 1, 0), strict=True))]
     return FakeServer(**{"GET /api/saves": {"rev": len(saves), "saves": saves, "library": []},
                          "GET /api/stats": {"sent": 3, "received": 7}})
 

@@ -39,7 +39,8 @@ button:focus-visible, canvas:focus-visible { outline: 3px solid #c47b46; outline
 .home h1 { position: relative; }
 .set-tag { position: absolute; right: -.7em; bottom: -.3em; transform: rotate(-16deg); white-space: nowrap; pointer-events: none;
   font: italic 900 .48em/1 Impact, 'Arial Black', 'Helvetica Neue', sans-serif; letter-spacing: .5px; color: #df1f2d;
-  text-shadow: 1px 1px 0 #10224f, -1px -1px 0 #10224f, 1px -1px 0 #10224f, -1px 1px 0 #10224f, 2px 3px 0 #10224f;
+  --outline: var(--tag-outline, #10224f);  /* a set's tagOutline, navy unless it says otherwise */
+  text-shadow: 1px 1px 0 var(--outline), -1px -1px 0 var(--outline), 1px -1px 0 var(--outline), -1px 1px 0 var(--outline), 2px 3px 0 var(--outline);
   animation: set-tag-breathe 2.4s ease-in-out infinite; }
 /* It slowly swells and settles, staying still for anyone who asks for less motion. */
 @keyframes set-tag-breathe { 0%, 100% { transform: rotate(-16deg) scale(.97); } 50% { transform: rotate(-16deg) scale(1.06); } }
